@@ -49,45 +49,42 @@ install:
 	@echo "Done!"
 
 pipeline:
-	@echo "Running complete pipeline (classical ML + deep learning)..."
-	@echo "TIP: Run 'make dashboard' in another terminal for live visualization"
-	@./run.sh --gpu-memory $(GPU_MEMORY) --dl-epochs $(EPOCHS) --dl-batch-size $(BATCH_SIZE)
+	@echo "Running full pipeline..."
+	$(PYTHON) scripts/main_pipeline.py
 
 pipeline-quick:
 	@echo "Running quick pipeline test..."
-	@./run.sh --quick --max-samples 500 --skip-dl
+	$(PYTHON) scripts/main_pipeline.py --quick
 
 pipeline-classical:
-	@echo "Running classical ML pipeline only (no GPU)..."
-	@./run.sh --skip-dl
+	@echo "Running classical ML pipeline only..."
+	$(PYTHON) scripts/main_pipeline.py --skip-dl
 
 train-classical:
-	@echo "Training classical ML models..."
-	$(PYTHON) train_save_best.py
+	@echo "Training best classical model..."
+	$(PYTHON) scripts/training/train_classical.py
 
 train-dl:
 	@echo "Training deep learning model..."
-	@echo "GPU Memory: $(GPU_MEMORY) | Epochs: $(EPOCHS) | Batch: $(BATCH_SIZE)"
-	$(PYTHON) train_with_dashboard.py --gpu-memory $(GPU_MEMORY) --epochs $(EPOCHS) --batch-size $(BATCH_SIZE)
+	$(PYTHON) scripts/training/train_dl.py --gpu-memory $(GPU_MEMORY) --epochs $(EPOCHS) --batch-size $(BATCH_SIZE)
 
 train-dl-dashboard:
 	@echo "=============================================="
-	@echo "Starting Deep Learning Training with Dashboard"
+	@echo "Starting Dashboard + Training"
 	@echo "=============================================="
-	@echo ""
-	@echo "1. Dashboard will open in your browser"
+	@echo "1. Dashboard will open at http://localhost:8501"
 	@echo "2. Training will start automatically"
 	@echo ""
 	@# Start dashboard in background, then run training
-	@$(STREAMLIT) run dashboard.py &
+	@$(STREAMLIT) run scripts/viz/dashboard.py &
 	@sleep 3
-	$(PYTHON) train_with_dashboard.py --gpu-memory $(GPU_MEMORY) --epochs $(EPOCHS) --batch-size $(BATCH_SIZE)
+	$(PYTHON) scripts/training/train_dl.py --gpu-memory $(GPU_MEMORY) --epochs $(EPOCHS) --batch-size $(BATCH_SIZE)
 
 dashboard:
-	@echo "Starting Streamlit dashboard..."
-	@echo "Open http://localhost:8501 in your browser"
+	@echo "Starting dashboard..."
+	@echo "Ensure you have trained a model or are training one."
 	@echo ""
-	$(STREAMLIT) run dashboard.py
+	$(STREAMLIT) run scripts/viz/dashboard.py
 
 
 test:

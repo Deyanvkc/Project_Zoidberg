@@ -39,7 +39,7 @@ echo "Running pipeline..."
 echo -e "${YELLOW}TIP: Run 'make dashboard' in another terminal for live training visualization${NC}"
 echo ""
 
-$PYTHON run_pipeline.py "$@"
+$PYTHON scripts/main_pipeline.py "$@"
 
 EXIT_CODE=$?
 

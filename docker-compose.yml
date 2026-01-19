@@ -1,0 +1,23 @@
+services:
+  app:
+    build: .
+    image: pneumonia-cad:latest
+    container_name: pneumonia-cad
+    volumes:
+      - .:/app
+    ports:
+      - "8501:8501" # Streamlit
+      - "5000:5000" # MLflow
+    environment:
+      - PYTHONUNBUFFERED=1
+    # Enable NVIDIA GPU support
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    # Keep container running for development commands
+    command: tail -f /dev/null
+    shm_size: '8gb' # Increased shared memory for PyTorch DataLoaders

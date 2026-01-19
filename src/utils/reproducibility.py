@@ -446,4 +446,35 @@ if __name__ == "__main__":
     print(f"Python random (repeat): {random.random()}")
     print(f"NumPy random (repeat): {np.random.rand()}")
 
+    print(f"NumPy random (repeat): {np.random.rand()}")
+
     print("\nReproducibility test passed!")
+
+
+def setup_mlflow(experiment_name: str, tracking_uri: str = "mlruns"):
+    """
+    Setup MLflow tracking.
+
+    Args:
+        experiment_name: Name of the experiment.
+        tracking_uri: Tracking URI (default: local ./mlruns).
+    """
+    try:
+        import mlflow
+        
+        # Set tracking URI
+        mlflow.set_tracking_uri(tracking_uri)
+        
+        # Create experiment if it doesn't exist
+        try:
+            mlflow.create_experiment(experiment_name)
+        except Exception:
+            pass
+            
+        mlflow.set_experiment(experiment_name)
+        logger.info(f"MLflow initialized. Experiment: {experiment_name}, URI: {tracking_uri}")
+        return True
+    except ImportError:
+        logger.warning("MLflow not installed. Skipping setup.")
+        return False
+

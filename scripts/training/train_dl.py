@@ -28,27 +28,27 @@ from sklearn.metrics import (
 )
 
 # Add src to path
-PROJECT_ROOT = Path(__file__).parent
+PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.config import (
+from src.utils.config import (
     RAW_DATA_DIR,
-    DATASET_CONFIG,
     REPRO_CONFIG,
-    PREPROCESS_CONFIG,
+    DATASET_CONFIG,
+    PREPROCESS_CONFIG
 )
-from src.data_loading import (
+from src.utils.reproducibility import set_all_seeds
+from src.data.loader import (
     load_chest_xray_kaggle,
     split_stratified,
-    load_combined_datasets,
+    load_combined_datasets
 )
-from src.models_dl import (
-    PneumoniaClassifier,
+from src.models.deep_learning import (
+    PneumoniaResNet,
     ChestXRayDataset,
     EarlyStopping,
     check_torch_available,
 )
-from src.utils_repro import set_all_seeds
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -640,15 +640,36 @@ def train_deep_learning(
             pin_memory=True if device.type == "cuda" else False,
         )
 
-        # Create session folder for this training run
         session_dir = create_session_folder()
         save_path = session_dir / "resnet18_best.pth"
+
+        # Setup MLflow
+        try:
+            from src.utils.reproducibility import setup_mlflow
+            import mlflow
+            use_mlflow = setup_mlflow("Pneumonia_Detection_DL")
+        except ImportError:
+            use_mlflow = False
+            logger.warning("MLflow not installed/setup")
+        
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        if use_mlflow:
+            mlflow.start_run(run_name=f"resnet18_{timestamp}")
+            mlflow.log_params({
+                "epochs": epochs,
+                "batch_size": batch_size,
+                "learning_rate": learning_rate,
+                "backbone": "resnet18",
+                "seed": REPRO_CONFIG.SEED,
+                "dataset": dataset,
+                "device": str(device)
+            })
 
         # Initialize model
         dashboard.update(status="initializing_model")
         logger.info("Initializing ResNet18 model...")
 
-        model = PneumoniaClassifier(backbone="resnet18", num_classes=2)
+        model = PneumoniaResNet(backbone="resnet18", num_classes=2)
 
         # Try to load from previous best model (transfer learning)
         prev_best_path, prev_best_auc = find_best_model()
@@ -769,6 +790,16 @@ def train_deep_learning(
                 best_val_acc=best_val_acc, best_val_auc=best_val_auc, status="training"
             )
 
+            if use_mlflow:
+                mlflow.log_metrics({
+                    "train_loss": train_loss,
+                    "train_acc": train_acc,
+                    "val_loss": val_loss,
+                    "val_acc": val_acc,
+                    "val_auc": val_auc,
+                    "lr": current_lr
+                }, step=epoch)
+
             logger.info(f"Train Loss: {train_loss:.4f} Acc: {train_acc:.4f}")
             logger.info(
                 f"Val Loss:   {val_loss:.4f} Acc: {val_acc:.4f} AUC: {val_auc:.4f}"
@@ -815,11 +846,19 @@ def train_deep_learning(
                 f"Previous model is still best (AUC: {prev_best_auc:.4f} > {best_val_auc:.4f})"
             )
 
+        if use_mlflow:
+            if best_val_auc > 0:
+                mlflow.log_metric("best_val_auc", best_val_auc)
+                mlflow.log_artifact(str(save_path))
+            mlflow.end_run()
+
         return save_path
 
     except Exception as e:
         logger.error(f"Training failed: {e}", exc_info=True)
         dashboard.finish("failed")
+        if use_mlflow:
+            mlflow.end_run()
         raise
 
 

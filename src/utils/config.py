@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Tuple
 # =============================================================================
 
 # Project root directory
-PROJECT_ROOT = Path(__file__).parent.parent.absolute()
+PROJECT_ROOT = Path(__file__).parent.parent.parent.absolute()
 
 # Data directories
 DATA_DIR = PROJECT_ROOT / "data"

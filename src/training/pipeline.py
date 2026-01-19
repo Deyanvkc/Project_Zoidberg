@@ -13,15 +13,15 @@ from dataclasses import dataclass, asdict
 
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from .config import (
+from src.utils.config import (
     CV_CONFIG,
     REPRO_CONFIG,
     PREPROCESS_CONFIG,
 )
-from .utils_repro import set_all_seeds
-from .features import HOGExtractor, LBPExtractor, RawPixelExtractor, PCAReducer
-from .models_classical import ClassicalMLPipeline
-from .evaluate import calculate_all_metrics
+from src.utils.reproducibility import set_all_seeds
+from src.models.features import HOGExtractor, LBPExtractor, RawPixelExtractor, PCAReducer
+from src.models.classical import ClassicalMLPipeline
+from src.training.evaluation import calculate_all_metrics
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)

@@ -14,6 +14,10 @@ from datetime import datetime
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from PIL import Image
+import torch
+from src.models.explainability import CamExplainer
+from src.models.deep_learning import PneumoniaResNet
+from src.utils.config import get_device
 
 # Page config - MUST be first Streamlit command
 st.set_page_config(
@@ -24,7 +28,7 @@ st.set_page_config(
 )
 
 # Paths
-PROJECT_ROOT = Path(__file__).parent
+PROJECT_ROOT = Path(__file__).parent.parent.parent
 DASHBOARD_STATE_FILE = PROJECT_ROOT / "logs" / "training_state.json"
 
 # Consistent design system CSS
@@ -716,6 +720,75 @@ def render_hyperparams_native(state):
         st.metric("Patience", hp.get("patience", "--"))
 
 
+def render_explainability_tab(state):
+    """Render the explainability tab for manual inference."""
+    st.markdown("### 🧠 Model Explainability (Grad-CAM)")
+    st.markdown("Upload a Chest X-Ray to see what the model looks at.")
+
+    col1, col2 = st.columns([1, 2])
+
+    with col1:
+        uploaded_file = st.file_uploader("Choose an X-Ray", type=["jpg", "jpeg", "png"])
+        
+        # Model selection/loading
+        best_model_path = DASHBOARD_STATE_FILE.parent.parent / "models" / "best_model.pth"
+        
+        if not best_model_path.exists():
+            st.warning("⚠️ No trained model found yet.")
+            return
+
+        if uploaded_file is not None:
+             image = Image.open(uploaded_file).convert("RGB")
+             st.image(image, caption="Uploaded Image", use_column_width=True)
+             
+             if st.button("Analyze & Explain", type="primary"):
+                 with st.spinner("Analyzing..."):
+                     try:
+                         # Load model
+                         device = get_device()
+                         model = PneumoniaResNet(backbone="resnet18", num_classes=2)
+                         model.load_state_dict(torch.load(best_model_path, map_location=device))
+                         model.to(device)
+                         model.eval()
+
+                         # Preprocess
+                         # Preprocess
+                         # preprocessor() takes path. We should adapt or just do manual preprocessing here to be safe and fast
+                         # Let's do manual for now to avoid IO overhead
+                         import torchvision.transforms as T
+                         preprocess = T.Compose([
+                             T.Resize((224, 224)),
+                             T.ToTensor(),
+                             T.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
+                         ])
+                         input_tensor = preprocess(image).unsqueeze(0).to(device)
+
+                         # Predict
+                         with torch.no_grad():
+                             outputs = model(input_tensor)
+                             probs = torch.softmax(outputs, dim=1)
+                             pred_idx = torch.argmax(probs, dim=1).item()
+                             confidence = probs[0][pred_idx].item()
+                         
+                         labels = ["NORMAL", "PNEUMONIA"]
+                         pred_label = labels[pred_idx]
+
+                         # Explain
+                         explainer = CamExplainer(model)
+                         # CamExplainer expects tensor on device
+                         heatmap = explainer.explain(input_tensor, target_class=pred_idx)
+                         
+                         # Display results
+                         st.success(f"Prediction: **{pred_label}** ({confidence:.1%})")
+                         
+                         with col2:
+                             st.image(heatmap, caption=f"Grad-CAM Heatmap ({pred_label})", use_column_width=True)
+                             st.info("The heatmap highlights the regions the model focused on to make its decision.")
+                             
+                     except Exception as e:
+                         st.error(f"Error during analysis: {e}")
+
+
 def main():
     """Main dashboard."""
 
@@ -742,224 +815,231 @@ def main():
             )
 
     st.markdown("---")
+    
+    # Tabs
+    tab_train, tab_explain = st.tabs(["📊 Training Metrics", "🧠 Explainability"])
 
-    # ============== METRICS ROW (4-column grid) ==============
-    m1, m2, m3, m4 = st.columns(4)
+    with tab_explain:
+        render_explainability_tab(state)
 
-    epoch = state.get("current_epoch", 0)
-    total = state.get("total_epochs", 0)
-
-    with m1:
-        st.metric("Epoch Progress", f"{epoch}/{total}")
-
-    with m2:
-        losses = state.get("train_loss", [])
-        loss = losses[-1] if losses else 0
-        delta = (losses[-1] - losses[-2]) if len(losses) > 1 else None
-        st.metric(
-            "Train Loss",
-            f"{loss:.4f}",
-            f"{delta:+.4f}" if delta else None,
-            delta_color="inverse",
-        )
-
-    with m3:
-        accs = state.get("val_acc", [])
-        acc = accs[-1] * 100 if accs else 0
-        best_acc = state.get("best_val_acc", 0) * 100
-        st.metric("Val Accuracy", f"{acc:.1f}%", f"Best: {best_acc:.1f}%")
-
-    with m4:
-        best_auc = state.get("best_val_auc", 0)
-        st.metric("Best AUC", f"{best_auc:.4f}")
-
-    # ============== TIMING & SAMPLES ROW (4-column grid) ==============
-    t1, t2, t3, t4 = st.columns(4)
-
-    elapsed = get_elapsed_time(state)
-    eta = calculate_eta(state)
-    epoch_times = state.get("epoch_times", [])
-    avg_epoch = sum(epoch_times) / len(epoch_times) if epoch_times else None
-
-    with t1:
-        st.metric("Elapsed Time", format_duration(elapsed))
-
-    with t2:
-        st.metric("ETA", format_duration(eta))
-
-    with t3:
-        st.metric("Avg Epoch Time", format_duration(avg_epoch))
-
-    with t4:
-        samples = state.get("samples_processed", 0)
-        st.metric("Samples Processed", f"{samples:,}")
-
-    # ============== MAIN CONTENT (8:4 grid) ==============
-    st.markdown(
-        '<p class="section-header">Training Progress</p>', unsafe_allow_html=True
-    )
-
-    col_main, col_side = st.columns([8, 4])
-
-    with col_main:
-        # Loss/Accuracy chart
-        chart = create_training_chart(state)
-        if chart:
-            st.plotly_chart(chart, width="stretch", config={"displayModeBar": False})
-        else:
-            st.info(
-                "📊 Training charts will appear here after the first epoch completes."
+    with tab_train:
+        # ============== METRICS ROW (4-column grid) ==============
+        m1, m2, m3, m4 = st.columns(4)
+    
+        epoch = state.get("current_epoch", 0)
+        total = state.get("total_epochs", 0)
+    
+        with m1:
+            st.metric("Epoch Progress", f"{epoch}/{total}")
+    
+        with m2:
+            losses = state.get("train_loss", [])
+            loss = losses[-1] if losses else 0
+            delta = (losses[-1] - losses[-2]) if len(losses) > 1 else None
+            st.metric(
+                "Train Loss",
+                f"{loss:.4f}",
+                f"{delta:+.4f}" if delta else None,
+                delta_color="inverse",
             )
-
-        # Secondary charts row (3-column grid)
-        c1, c2, c3 = st.columns(3)
-
-        with c1:
-            st.markdown('<p class="section-header">ROC-AUC</p>', unsafe_allow_html=True)
-            auc_chart = create_auc_chart(state)
-            if auc_chart:
-                st.plotly_chart(
-                    auc_chart, width="stretch", config={"displayModeBar": False}
-                )
+    
+        with m3:
+            accs = state.get("val_acc", [])
+            acc = accs[-1] * 100 if accs else 0
+            best_acc = state.get("best_val_acc", 0) * 100
+            st.metric("Val Accuracy", f"{acc:.1f}%", f"Best: {best_acc:.1f}%")
+    
+        with m4:
+            best_auc = state.get("best_val_auc", 0)
+            st.metric("Best AUC", f"{best_auc:.4f}")
+    
+        # ============== TIMING & SAMPLES ROW (4-column grid) ==============
+        t1, t2, t3, t4 = st.columns(4)
+    
+        elapsed = get_elapsed_time(state)
+        eta = calculate_eta(state)
+        epoch_times = state.get("epoch_times", [])
+        avg_epoch = sum(epoch_times) / len(epoch_times) if epoch_times else None
+    
+        with t1:
+            st.metric("Elapsed Time", format_duration(elapsed))
+    
+        with t2:
+            st.metric("ETA", format_duration(eta))
+    
+        with t3:
+            st.metric("Avg Epoch Time", format_duration(avg_epoch))
+    
+        with t4:
+            samples = state.get("samples_processed", 0)
+            st.metric("Samples Processed", f"{samples:,}")
+    
+        # ============== MAIN CONTENT (8:4 grid) ==============
+        st.markdown(
+            '<p class="section-header">Training Progress</p>', unsafe_allow_html=True
+        )
+    
+        col_main, col_side = st.columns([8, 4])
+    
+        with col_main:
+            # Loss/Accuracy chart
+            chart = create_training_chart(state)
+            if chart:
+                st.plotly_chart(chart, width="stretch", config={"displayModeBar": False})
             else:
-                st.caption("Waiting for validation data...")
-
-        with c2:
-            st.markdown(
-                '<p class="section-header">Learning Rate</p>', unsafe_allow_html=True
-            )
-            lr_chart = create_lr_chart(state)
-            if lr_chart:
-                st.plotly_chart(
-                    lr_chart, width="stretch", config={"displayModeBar": False}
+                st.info(
+                    "📊 Training charts will appear here after the first epoch completes."
                 )
-            else:
-                st.caption("Waiting for training data...")
-
-        with c3:
-            st.markdown(
-                '<p class="section-header">GPU Memory</p>', unsafe_allow_html=True
-            )
-            gpu_chart = create_gpu_gauge(state)
-            st.plotly_chart(
-                gpu_chart, width="stretch", config={"displayModeBar": False}
-            )
-            used = state.get("gpu_memory_used", 0)
-            total_mem = state.get("gpu_memory_total", 0)
-            if total_mem:
-                st.caption(f"{used:.1f} GB / {total_mem:.1f} GB")
-
-    with col_side:
-        # Hyperparameters
-        st.markdown(
-            '<p class="section-header">Hyperparameters</p>', unsafe_allow_html=True
-        )
-        render_hyperparams_native(state)
-
-        st.markdown("---")
-
-        # Live inference
-        st.markdown(
-            '<p class="section-header">Live Inference</p>', unsafe_allow_html=True
-        )
-        current_image = load_image(state.get("current_image"))
-        if current_image:
-            st.image(current_image, width="stretch")
-        else:
-            st.info("🖼️ Waiting for samples...")
-
-        # Prediction
-        pred = state.get("current_prediction")
-        label = state.get("current_label")
-        conf = state.get("current_confidence", 0) or 0
-
-        if pred:
-            is_correct = pred == label
-            icon = "✓" if is_correct else "✗"
-            color = "#10b981" if is_correct else "#ef4444"
-            st.markdown(
-                f'<span style="color:{color};font-size:18px;font-weight:700;">{icon} {pred}</span>',
-                unsafe_allow_html=True,
-            )
-            st.caption(f"True: **{label}** • Confidence: **{conf * 100:.1f}%**")
-        else:
-            st.caption("Waiting for predictions...")
-
-        prob_chart = create_probability_chart(state)
-        if prob_chart:
-            st.plotly_chart(
-                prob_chart, width="stretch", config={"displayModeBar": False}
-            )
-
-        # Progress bars
-        st.markdown('<p class="section-header">Progress</p>', unsafe_allow_html=True)
-        if total > 0:
-            st.progress(min(1.0, epoch / total))
-            st.caption(f"Epoch {epoch}/{total}")
-
-        current_batch = state.get("current_batch", 0)
-        total_batches = state.get("total_batches", 0)
-        if total_batches > 0:
-            st.progress(min(1.0, current_batch / total_batches))
-            st.caption(f"Batch {current_batch}/{total_batches}")
-
-    # ============== RECENT PREDICTIONS (4-column grid) ==============
-    preds = state.get("recent_predictions", [])
-    if preds:
-        st.markdown(
-            '<p class="section-header">Recent Predictions</p>', unsafe_allow_html=True
-        )
-
-        cols = st.columns(4)
-        for i, pred in enumerate(preds[-8:]):
-            with cols[i % 4]:
-                image = load_image(pred.get("image_path"))
-                if image:
-                    st.image(image, width="stretch")
-
-                correct = pred.get("correct", False)
-                css = "pred-correct" if correct else "pred-wrong"
-                icon = "✓" if correct else "✗"
-                confidence = pred.get("confidence", 0) * 100
-
+    
+            # Secondary charts row (3-column grid)
+            c1, c2, c3 = st.columns(3)
+    
+            with c1:
+                st.markdown('<p class="section-header">ROC-AUC</p>', unsafe_allow_html=True)
+                auc_chart = create_auc_chart(state)
+                if auc_chart:
+                    st.plotly_chart(
+                        auc_chart, width="stretch", config={"displayModeBar": False}
+                    )
+                else:
+                    st.caption("Waiting for validation data...")
+    
+            with c2:
                 st.markdown(
-                    f"""
-                <div class="pred-card {css}">
-                    <strong>{icon} {pred.get("prediction", "N/A")}</strong><br>
-                    <small style="color:#94a3b8">True: {pred.get("label", "N/A")}</small><br>
-                    <small style="color:#94a3b8">Conf: {confidence:.1f}%</small>
-                </div>
-                """,
+                    '<p class="section-header">Learning Rate</p>', unsafe_allow_html=True
+                )
+                lr_chart = create_lr_chart(state)
+                if lr_chart:
+                    st.plotly_chart(
+                        lr_chart, width="stretch", config={"displayModeBar": False}
+                    )
+                else:
+                    st.caption("Waiting for training data...")
+    
+            with c3:
+                st.markdown(
+                    '<p class="section-header">GPU Memory</p>', unsafe_allow_html=True
+                )
+                gpu_chart = create_gpu_gauge(state)
+                st.plotly_chart(
+                    gpu_chart, width="stretch", config={"displayModeBar": False}
+                )
+                used = state.get("gpu_memory_used", 0)
+                total_mem = state.get("gpu_memory_total", 0)
+                if total_mem:
+                    st.caption(f"{used:.1f} GB / {total_mem:.1f} GB")
+    
+        with col_side:
+            # Hyperparameters
+            st.markdown(
+                '<p class="section-header">Hyperparameters</p>', unsafe_allow_html=True
+            )
+            render_hyperparams_native(state)
+    
+            st.markdown("---")
+    
+            # Live inference
+            st.markdown(
+                '<p class="section-header">Live Inference</p>', unsafe_allow_html=True
+            )
+            current_image = load_image(state.get("current_image"))
+            if current_image:
+                st.image(current_image, width="stretch")
+            else:
+                st.info("🖼️ Waiting for samples...")
+    
+            # Prediction
+            pred = state.get("current_prediction")
+            label = state.get("current_label")
+            conf = state.get("current_confidence", 0) or 0
+    
+            if pred:
+                is_correct = pred == label
+                icon = "✓" if is_correct else "✗"
+                color = "#10b981" if is_correct else "#ef4444"
+                st.markdown(
+                    f'<span style="color:{color};font-size:18px;font-weight:700;">{icon} {pred}</span>',
                     unsafe_allow_html=True,
                 )
-
-    # ============== FOOTER ==============
-    st.markdown("---")
-    f1, f2, f3 = st.columns([3, 6, 3])
-
-    with f1:
-        refresh = st.slider("⏱️ Refresh (s)", 1, 10, 2, label_visibility="collapsed")
-
-    with f2:
-        st.caption("💡 Start training: `python train_with_dashboard.py`")
-
-    with f3:
-        if st.button("🔄 Refresh Now", width="stretch"):
+                st.caption(f"True: **{label}** • Confidence: **{conf * 100:.1f}%**")
+            else:
+                st.caption("Waiting for predictions...")
+    
+            prob_chart = create_probability_chart(state)
+            if prob_chart:
+                st.plotly_chart(
+                    prob_chart, width="stretch", config={"displayModeBar": False}
+                )
+    
+            # Progress bars
+            st.markdown('<p class="section-header">Progress</p>', unsafe_allow_html=True)
+            if total > 0:
+                st.progress(min(1.0, epoch / total))
+                st.caption(f"Epoch {epoch}/{total}")
+    
+            current_batch = state.get("current_batch", 0)
+            total_batches = state.get("total_batches", 0)
+            if total_batches > 0:
+                st.progress(min(1.0, current_batch / total_batches))
+                st.caption(f"Batch {current_batch}/{total_batches}")
+    
+        # ============== RECENT PREDICTIONS (4-column grid) ==============
+        preds = state.get("recent_predictions", [])
+        if preds:
+            st.markdown(
+                '<p class="section-header">Recent Predictions</p>', unsafe_allow_html=True
+            )
+    
+            cols = st.columns(4)
+            for i, pred in enumerate(preds[-8:]):
+                with cols[i % 4]:
+                    image = load_image(pred.get("image_path"))
+                    if image:
+                        st.image(image, width="stretch")
+    
+                    correct = pred.get("correct", False)
+                    css = "pred-correct" if correct else "pred-wrong"
+                    icon = "✓" if correct else "✗"
+                    confidence = pred.get("confidence", 0) * 100
+    
+                    st.markdown(
+                        f"""
+                    <div class="pred-card {css}">
+                        <strong>{icon} {pred.get("prediction", "N/A")}</strong><br>
+                        <small style="color:#94a3b8">True: {pred.get("label", "N/A")}</small><br>
+                        <small style="color:#94a3b8">Conf: {confidence:.1f}%</small>
+                    </div>
+                    """,
+                        unsafe_allow_html=True,
+                    )
+    
+        # ============== FOOTER ==============
+        st.markdown("---")
+        f1, f2, f3 = st.columns([3, 6, 3])
+    
+        with f1:
+            refresh = st.slider("⏱️ Refresh (s)", 1, 10, 2, label_visibility="collapsed")
+    
+        with f2:
+            st.caption("💡 Start training: `python train_with_dashboard.py`")
+    
+        with f3:
+            if st.button("🔄 Refresh Now", width="stretch"):
+                st.rerun()
+    
+        # Auto-refresh
+        active_states = [
+            "training",
+            "validating",
+            "initializing",
+            "loading_data",
+            "preparing_data",
+            "initializing_model",
+        ]
+        if status in active_states:
+            time.sleep(refresh)
             st.rerun()
-
-    # Auto-refresh
-    active_states = [
-        "training",
-        "validating",
-        "initializing",
-        "loading_data",
-        "preparing_data",
-        "initializing_model",
-    ]
-    if status in active_states:
-        time.sleep(refresh)
-        st.rerun()
-
-
+    
+    
 if __name__ == "__main__":
     main()

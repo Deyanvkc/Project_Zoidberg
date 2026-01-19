@@ -14,11 +14,11 @@ import pandas as pd
 from tqdm import tqdm
 
 # Add src to path
-PROJECT_ROOT = Path(__file__).parent
+PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.preprocess import ImagePreprocessor
-from src.utils_repro import load_model_artifact
+from src.data.preprocessing import ImagePreprocessor
+from src.utils.reproducibility import load_model_artifact
 
 # Suppress lighter warnings
 import warnings

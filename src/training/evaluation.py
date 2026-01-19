@@ -24,8 +24,7 @@ from sklearn.metrics import (
     log_loss,
 )
 
-from .config import EVAL_CONFIG
-
+from src.utils.config import EVAL_CONFIG
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)

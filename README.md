@@ -36,7 +36,7 @@ Run everything from start to finish:
 To train only the best classical baseline (Logistic Regression + HOG):
 
 ```bash
-.venv/bin/python3 train_save_best.py
+.venv/bin/python3 scripts/train_save_best.py
 ```
 
 #### Deep Learning Models (GPU)
@@ -44,7 +44,7 @@ To train only the best classical baseline (Logistic Regression + HOG):
 To train the ResNet18 model using your GPU:
 
 ```bash
-.venv/bin/python3 train_with_dashboard.py
+.venv/bin/python3 scripts/train_with_dashboard.py
 ```
 
 - This uses PyTorch and CUDA.
@@ -133,7 +133,7 @@ make pipeline
 ./run.sh
 
 # Or directly with Python
-python run_pipeline.py
+python scripts/run_pipeline.py
 ```
 
 ### Running the Pipeline
@@ -150,9 +150,9 @@ Run the entire workflow without opening Jupyter:
 python run_pipeline.py
 
 # With options:
-python run_pipeline.py --skip-dl              # Skip deep learning (classical ML only)
-python run_pipeline.py --max-samples 2000     # Limit dataset size
-python run_pipeline.py --quick                # Quick test run
+python scripts/run_pipeline.py --skip-dl              # Skip deep learning (classical ML only)
+python scripts/run_pipeline.py --max-samples 2000     # Limit dataset size
+python scripts/run_pipeline.py --quick                # Quick test run
 ```
 
 The pipeline script (`run_pipeline.py`) executes all steps:
@@ -187,10 +187,10 @@ To run predictions on new images using a trained model, use the `inference.py` s
 
 ```bash
 # For a Classical ML model (e.g., Logistic Regression)
-.venv/bin/python3 inference.py --image path/to/xray.jpg --model models/classical/logistic_regression.joblib --type sklearn
+.venv/bin/python3 scripts/inference.py --image path/to/xray.jpg --model models/classical/logistic_regression.joblib --type sklearn
 
 # For a Deep Learning model (e.g., ResNet)
-.venv/bin/python3 inference.py --image path/to/xray.jpg --model models/dl/resnet18_best.pth --type torch
+.venv/bin/python3 scripts/inference.py --image path/to/xray.jpg --model models/dl/resnet18_best.pth --type torch
 ```
 
 ### Batch Inference (Directory)
@@ -198,7 +198,7 @@ To run predictions on new images using a trained model, use the `inference.py` s
 To run predictions on an entire folder of images:
 
 ```bash
-.venv/bin/python3 batch_inference.py --input_dir data/raw --model models/classical/logistic_regression.joblib --output results.csv
+.venv/bin/python3 scripts/batch_inference.py --input_dir data/raw --model models/classical/logistic_regression.joblib --output results.csv
 ```
 
 > **Note:** Ensure you are using the python executable from your virtual environment (`.venv/bin/python3`) or have activated it (`source .venv/bin/activate`) so that dependencies like `numpy` and `pandas` are found.

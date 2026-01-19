@@ -23,40 +23,25 @@ import warnings
 warnings.filterwarnings("ignore")
 
 # Add src to path
-PROJECT_ROOT = Path(__file__).parent
+PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 # Import project modules
-from src.config import (
-    PROJECT_ROOT,
+from src.utils.config import (
     RAW_DATA_DIR,
     PROCESSED_DATA_DIR,
     MODELS_DIR,
     METRICS_DIR,
     REPRO_CONFIG,
-    DATASET_CONFIG,
     CV_CONFIG,
+    DATASET_CONFIG,
     print_config_summary,
     get_device,
 )
-
-from src.utils_repro import set_all_seeds, ExperimentLogger, Timer
-
-from src.data_loading import (
-    load_chest_xray_kaggle,
-    create_dataframe,
-    split_stratified,
-    save_split_indices,
-    get_class_weights,
-)
-
-from src.preprocess import (
-    ImagePreprocessor,
-    cache_preprocessed_images,
-    load_cached_images,
-)
-
-from src.train import compare_methods, train_final_model
+from src.data.loader import load_chest_xray_kaggle, create_dataframe, split_stratified, save_split_indices, get_class_weights
+from src.data.preprocessing import ImagePreprocessor, cache_preprocessed_images, load_cached_images
+from src.training.pipeline import compare_methods, train_final_model
+from src.utils.reproducibility import ExperimentLogger, Timer, set_all_seeds
 
 
 # Configure logging
@@ -418,7 +403,7 @@ def step_7_deep_learning(args, device, images_info, train_idx, val_idx, test_idx
 
     # Import the training function
     try:
-        from train_with_dashboard import train_deep_learning
+        from scripts.training.train_dl import train_deep_learning
     except ImportError as e:
         logger.error(f"Could not import DL training module: {e}")
         logger.info("Run separately with: python train_with_dashboard.py")

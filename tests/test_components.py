@@ -7,8 +7,8 @@ import sys
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.preprocess import ImagePreprocessor, DataAugmenter
-from src.utils_repro import set_all_seeds
+from src.data.preprocessing import ImagePreprocessor, DataAugmenter
+from src.utils.reproducibility import set_all_seeds
 
 
 @pytest.fixture

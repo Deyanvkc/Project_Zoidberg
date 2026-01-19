@@ -12,19 +12,23 @@ import logging
 from pathlib import Path
 
 # Add src to path
-PROJECT_ROOT = Path(__file__).parent
+PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 # Import config first to ensure directories are created
-from src.config import RAW_DATA_DIR, PROCESSED_DATA_DIR, MODELS_DIR, DATASET_CONFIG
-
-from src.data_loading import load_chest_xray_kaggle
-from src.preprocess import (
+from src.utils.config import (
+    RAW_DATA_DIR,
+    PROCESSED_DATA_DIR,
+    MODELS_DIR,
+    DATASET_CONFIG,
+)
+from src.data.loader import load_chest_xray_kaggle
+from src.data.preprocessing import (
     ImagePreprocessor,
     cache_preprocessed_images,
     load_cached_images,
 )
-from src.train import train_final_model
+from src.training.pipeline import train_final_model
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)

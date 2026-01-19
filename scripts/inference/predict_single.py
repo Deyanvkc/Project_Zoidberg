@@ -12,14 +12,17 @@ from pathlib import Path
 import cv2
 
 # Add src to path
-PROJECT_ROOT = Path(__file__).parent
+PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.preprocess import ImagePreprocessor
+from src.data.preprocessing import ImagePreprocessor
 from src.utils_repro import load_model_artifact
 
 
-def predict_single_image(image_path, model_path, model_type="sklearn"):
+from src.models.explainability import CamExplainer
+
+
+def predict_single_image(image_path, model_path, model_type="sklearn", explain=False):
     """
     Load an image, preprocess it, and predict using the loaded model.
     """
@@ -86,6 +89,22 @@ def predict_single_image(image_path, model_path, model_type="sklearn"):
 
         pred_label = "PNEUMONIA" if prediction == 1 else "NORMAL"
 
+        if explain:
+            print("Generating Grad-CAM heatmap...")
+            try:
+                explainer = CamExplainer(model)
+                heatmap = explainer.explain(img_tensor, target_class=prediction)
+                
+                # Save heatmap
+                output_path = Path(image_path).with_name(f"heatmap_{Path(image_path).name}")
+                # heatmap is RGB float [0,1], convert to BGR uint8 for cv2
+                heatmap_bgr = cv2.cvtColor(heatmap, cv2.COLOR_RGB2BGR)
+                heatmap_uint8 = (heatmap_bgr * 255).astype("uint8")
+                cv2.imwrite(str(output_path), heatmap_uint8)
+                print(f"Heatmap saved to: {output_path}")
+            except Exception as e:
+                print(f"Warning: Could not generate heatmap: {e}")
+
     else:
         raise ValueError(f"Unsupported model type: {model_type}")
 
@@ -112,10 +131,16 @@ if __name__ == "__main__":
         choices=["sklearn", "torch"],
         help="Model type",
     )
+    parser.add_argument(
+        "--explain",
+        action="store_true",
+        help="Generate Grad-CAM heatmap (only for torch models)",
+    )
 
     args = parser.parse_args()
 
     try:
-        predict_single_image(args.image, args.model, args.type)
+        # returns label, confidence
+        predict_single_image(args.image, args.model, args.type, args.explain)
     except Exception as e:
         print(f"Error: {e}")

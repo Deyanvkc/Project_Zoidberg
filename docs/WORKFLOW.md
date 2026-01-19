@@ -7,17 +7,21 @@ This guide explains how to run the entire pneumonia detection pipeline.
 ### Run Everything with Live Dashboard
 
 **Terminal 1 - Start the Dashboard:**
+
 ```bash
 make dashboard
 ```
+
 This opens a browser at http://localhost:8501 showing real-time training visualization.
 
 **Terminal 2 - Run Training:**
+
 ```bash
 make pipeline
 ```
 
 ### Or Run Without Dashboard
+
 ```bash
 # Full pipeline (classical ML + deep learning)
 make pipeline
@@ -32,6 +36,7 @@ make pipeline-quick
 ## Live Training Dashboard
 
 The dashboard shows:
+
 - **Real-time loss and accuracy curves**
 - **X-ray scans being processed**
 - **Current predictions vs ground truth**
@@ -39,10 +44,11 @@ The dashboard shows:
 - **ROC-AUC scores**
 
 ### Start Dashboard
+
 ```bash
 make dashboard
 # Or directly:
-streamlit run dashboard.py
+streamlit run scripts/dashboard.py
 ```
 
 Then open http://localhost:8501 in your browser.
@@ -50,6 +56,7 @@ Then open http://localhost:8501 in your browser.
 ## Command Reference
 
 ### Full Pipeline
+
 ```bash
 # Complete pipeline with defaults (90% GPU, 20 epochs)
 ./run.sh
@@ -65,6 +72,7 @@ Then open http://localhost:8501 in your browser.
 ```
 
 ### Deep Learning Only
+
 ```bash
 # Train with dashboard
 make train-dl-dashboard
@@ -77,21 +85,24 @@ GPU_MEMORY=0.9 EPOCHS=30 make train-dl
 ```
 
 ### Classical ML Only
+
 ```bash
 make train-classical
 # Or
-python train_save_best.py
+python scripts/train_save_best.py
 ```
 
 ## GPU Configuration
 
 The pipeline uses your NVIDIA GPU with these defaults:
+
 - **Memory allocation:** 90% (`--gpu-memory 0.9`)
 - **Batch size:** 32 (`--dl-batch-size 32`)
 - **Epochs:** 20 (`--dl-epochs 20`)
 - **Early stopping:** 5 epochs patience (`--dl-patience 5`)
 
 ### Monitor GPU Usage
+
 ```bash
 # From WSL
 nvidia-smi
@@ -140,13 +151,13 @@ After training, run predictions:
 
 ```bash
 # Classical model
-python inference.py \
+python scripts/inference.py \
     --image data/test.jpg \
     --model artifacts/models/classical/logistic_regression_hog.joblib \
     --type sklearn
 
 # Deep learning model
-python inference.py \
+python scripts/inference.py \
     --image data/test.jpg \
     --model artifacts/models/dl/resnet18_best.pth \
     --type torch
@@ -155,6 +166,7 @@ python inference.py \
 ## Troubleshooting
 
 ### GPU not detected
+
 ```bash
 # Check CUDA is available
 python -c "import torch; print(torch.cuda.is_available())"
@@ -164,16 +176,21 @@ nvidia-smi
 ```
 
 ### Out of memory
+
 Reduce batch size or GPU memory allocation:
+
 ```bash
 ./run.sh --dl-batch-size 16 --gpu-memory 0.7
 ```
 
 ### Dashboard not updating
+
 Make sure training is running. The dashboard reads from `logs/training_state.json`.
 
 ### Classical ML is slow
+
 Use `--max-samples` to limit dataset:
+
 ```bash
 ./run.sh --max-samples 1000 --skip-dl
 ```
