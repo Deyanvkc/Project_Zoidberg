@@ -1,0 +1,25 @@
+class ReLULayer:
+    def __init__(self):
+        self.input_data = []
+    
+    def forward(self, input_data):
+        self.input_data = input_data
+        activated_input = []
+        
+        for i in input_data:
+            activated_input.append(max(0, i))
+        
+        return activated_input
+    
+    def backward(self, output_gradient: list):
+        input_gradient = []
+        index = 0
+        
+        for o in output_gradient:
+            if self.input_data[index] > 0:
+                input_gradient.append(o)
+            else:
+                input_gradient.append(0)
+            index += 1
+
+        return input_gradient
