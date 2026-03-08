@@ -29,3 +29,6 @@ class FlatterLayer:
                     index += 1
 
         return input_gradient
+    
+    def update(self, learning_rate):
+        pass

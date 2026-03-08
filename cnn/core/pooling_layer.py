@@ -91,3 +91,6 @@ class PoolingLayer:
                     input_gradient[layer_index][v_index] = input_gradient[layer_index][v_index][1:-1]
             
         return input_gradient
+    
+    def update(self, learning_rate):
+        pass
