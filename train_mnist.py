@@ -14,19 +14,59 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent
 CNN_ROOT = REPO_ROOT / "cnn"
-if str(CNN_ROOT) not in sys.path:
-    sys.path.insert(0, str(CNN_ROOT))
 
-from nn import NeuralNetwork
-from core.convolutional_layer import ConvolutionalLayer
-try:
+
+def load_backend(use_numba=False):
+    if use_numba:
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+
+        try:
+            from cnn.numba.nn import NeuralNetwork
+            from cnn.numba.convolutional_layer import ConvolutionalLayer
+            from cnn.numba.flatten_layer import FlattenLayer
+            from cnn.numba.fully_connected_layer import FullyConnectedLayer
+            from cnn.numba.helpers import ProblemType
+            from cnn.numba.pooling_layer import PoolingLayer
+            from cnn.numba.relu_layer import ReLULayer
+        except ModuleNotFoundError as exc:
+            raise RuntimeError(
+                "Numba backend requested but dependencies are missing. "
+                "Install numba (and a CUDA-ready environment) before setting use_numba=True."
+            ) from exc
+
+        return {
+            "NeuralNetwork": NeuralNetwork,
+            "ConvolutionalLayer": ConvolutionalLayer,
+            "FlattenLayer": FlattenLayer,
+            "FullyConnectedLayer": FullyConnectedLayer,
+            "ProblemType": ProblemType,
+            "PoolingLayer": PoolingLayer,
+            "ReLULayer": ReLULayer,
+            "name": "numba",
+        }
+
+    if str(CNN_ROOT) not in sys.path:
+        sys.path.insert(0, str(CNN_ROOT))
+
+    from nn import NeuralNetwork
+    from core.convolutional_layer import ConvolutionalLayer
     from core.flatten_layer import FlattenLayer
-except ImportError:
-    from core.flatten_layer import FlatterLayer as FlattenLayer
-from core.fully_connected_layer import FullyConnectedLayer
-from core.helpers import ProblemType
-from core.pooling_layer import PoolingLayer
-from core.relu_layer import ReLULayer
+    from core.fully_connected_layer import FullyConnectedLayer
+    from core.helpers import ProblemType
+    from core.pooling_layer import PoolingLayer
+    from core.relu_layer import ReLULayer
+
+    return {
+        "NeuralNetwork": NeuralNetwork,
+        "ConvolutionalLayer": ConvolutionalLayer,
+        "FlattenLayer": FlattenLayer,
+        "FullyConnectedLayer": FullyConnectedLayer,
+        "ProblemType": ProblemType,
+        "PoolingLayer": PoolingLayer,
+        "ReLULayer": ReLULayer,
+        "name": "python",
+    }
 
 
 def read_idx_labels(filepath):
@@ -90,7 +130,15 @@ def build_subset(images, labels, rows, cols, limit, seed):
     return dataset, targets, raw_labels
 
 
-def build_network():
+def build_network(backend):
+    ConvolutionalLayer = backend["ConvolutionalLayer"]
+    PoolingLayer = backend["PoolingLayer"]
+    FlattenLayer = backend["FlattenLayer"]
+    FullyConnectedLayer = backend["FullyConnectedLayer"]
+    ReLULayer = backend["ReLULayer"]
+    NeuralNetwork = backend["NeuralNetwork"]
+    ProblemType = backend["ProblemType"]
+
     layers = [
         ConvolutionalLayer(nb_filters=8, filter_size=3, input_depth=1),   # -> 8x26x26
         PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),  # -> 8x13x13
@@ -149,7 +197,10 @@ def train_mnist(
     test_limit,
     data_dir=REPO_ROOT / "data" / "mnist",
     seed=42,
+    use_numba=False,
 ):
+    backend = load_backend(use_numba=use_numba)
+
     train_images_path = resolve_mnist_path(
         data_dir, "train-images.idx3-ubyte", "train-images-idx3-ubyte"
     )
@@ -179,12 +230,13 @@ def train_mnist(
     )
 
     print(
+        f"Backend={backend['name']} | "
         f"Training on {len(train_dataset)} samples | "
         f"Testing on {len(test_dataset)} samples | "
         f"Epochs={epochs} | LR={learning_rate}"
     )
 
-    network = build_network()
+    network = build_network(backend)
     network.train(
         dataset=train_dataset,
         true_labels=train_targets,
@@ -199,11 +251,12 @@ def train_mnist(
 
 if __name__ == "__main__":
     DATA_DIR = REPO_ROOT / "data" / "mnist"
-    EPOCHS = 10
-    LEARNING_RATE = 0.01
-    TRAIN_LIMIT = None
-    TEST_LIMIT = None
+    EPOCHS = 150
+    LEARNING_RATE = 0.04
+    TRAIN_LIMIT = 10000
+    TEST_LIMIT = 1000
     SEED = 42
+    USE_NUMBA = True
 
     train_mnist(
         data_dir=DATA_DIR,
@@ -212,4 +265,5 @@ if __name__ == "__main__":
         train_limit=TRAIN_LIMIT,
         test_limit=TEST_LIMIT,
         seed=SEED,
+        use_numba=USE_NUMBA,
     )
