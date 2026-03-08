@@ -1,4 +1,4 @@
-class FlatterLayer:
+class FlattenLayer:
     def __init__(self):
         self.input_data = []
 

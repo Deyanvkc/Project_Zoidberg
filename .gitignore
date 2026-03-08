@@ -1,2 +1,2 @@
-/chest_Xray
-/__pycache__
+data/*
+__pycache__
