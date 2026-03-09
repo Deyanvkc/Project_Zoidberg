@@ -1,13 +1,19 @@
+from __future__ import annotations
+
 import json
 import sys
 from pathlib import Path
 
 
-def _resolve_base_path(path):
-    base_path = Path(path)
-    if base_path.suffix in {".json", ".npz"}:
-        base_path = base_path.with_suffix("")
-    return base_path
+def _resolve_json_path(path):
+    json_path = Path(path)
+    if json_path.suffix != ".json":
+        json_path = json_path.with_suffix(".json")
+    return json_path
+
+
+def _resolve_session_path(json_path: Path) -> Path:
+    return json_path.with_name(f"{json_path.stem}_session.json")
 
 
 def _layer_type_name(layer):
@@ -22,10 +28,6 @@ def _backend_from_network(network):
     if module_name.startswith("cnn.numba"):
         return "numba"
     return "python"
-
-
-def _to_numpy_array(values, np_module):
-    return np_module.asarray(values, dtype=np_module.float32)
 
 
 def _load_backend(backend):
@@ -82,43 +84,37 @@ def _load_backend(backend):
 
 
 def save_model(network, path):
-    import numpy as np
-
-    base_path = _resolve_base_path(path)
-    metadata_path = base_path.with_suffix(".json")
-    weights_path = base_path.with_suffix(".npz")
-    metadata_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path = _resolve_json_path(path)
+    json_path.parent.mkdir(parents=True, exist_ok=True)
 
     backend = _backend_from_network(network)
-    layers_metadata = []
-    weights_data = {}
+    layers_payload = []
 
-    for layer_index, layer in enumerate(network.layers):
+    for layer in network.layers:
         layer_type = _layer_type_name(layer)
-        layer_key = f"layer_{layer_index}"
-        layer_metadata = {"type": layer_type}
+        layer_payload = {"type": layer_type}
 
         if layer_type == "ConvolutionalLayer":
-            layer_metadata.update(
+            layer_payload.update(
                 {
                     "nb_filters": layer.nb_filters,
                     "filter_size": layer.filter_size,
                     "input_depth": layer.input_depth,
+                    "filters": layer.filters.tolist() if hasattr(layer.filters, "tolist") else layer.filters,
+                    "biases": layer.biases.tolist() if hasattr(layer.biases, "tolist") else layer.biases,
                 }
             )
-            weights_data[f"{layer_key}_filters"] = _to_numpy_array(layer.filters, np)
-            weights_data[f"{layer_key}_biases"] = _to_numpy_array(layer.biases, np)
         elif layer_type == "FullyConnectedLayer":
-            layer_metadata.update(
+            layer_payload.update(
                 {
                     "input_size": layer.input_size,
                     "output_size": layer.output_size,
+                    "weights": layer.weights.tolist() if hasattr(layer.weights, "tolist") else layer.weights,
+                    "biases": layer.biases.tolist() if hasattr(layer.biases, "tolist") else layer.biases,
                 }
             )
-            weights_data[f"{layer_key}_weights"] = _to_numpy_array(layer.weights, np)
-            weights_data[f"{layer_key}_biases"] = _to_numpy_array(layer.biases, np)
         elif layer_type == "PoolingLayer":
-            layer_metadata.update(
+            layer_payload.update(
                 {
                     "pool_size": layer.pool_size,
                     "stride": layer.stride,
@@ -131,37 +127,32 @@ def save_model(network, path):
         else:
             raise ValueError(f"Unsupported layer type for saving: {layer_type}")
 
-        layers_metadata.append(layer_metadata)
+        layers_payload.append(layer_payload)
 
     problem_type = network.helpers.problem_type
     if hasattr(problem_type, "value"):
         problem_type = problem_type.value
 
-    metadata = {
+    payload = {
         "format_version": 1,
         "backend": backend,
         "problem_type": problem_type,
-        "layers": layers_metadata,
+        "layers": layers_payload,
     }
 
-    with metadata_path.open("w", encoding="utf-8") as file:
-        json.dump(metadata, file, indent=2)
-    np.savez(weights_path, **weights_data)
+    with json_path.open("w", encoding="utf-8") as file:
+        json.dump(payload, file)
 
-    return metadata_path, weights_path
+    return json_path
 
 
 def load_model(path, backend=None, use_numba=None):
-    import numpy as np
+    json_path = _resolve_json_path(path)
 
-    base_path = _resolve_base_path(path)
-    metadata_path = base_path.with_suffix(".json")
-    weights_path = base_path.with_suffix(".npz")
+    with json_path.open("r", encoding="utf-8") as file:
+        payload = json.load(file)
 
-    with metadata_path.open("r", encoding="utf-8") as file:
-        metadata = json.load(file)
-
-    saved_backend = metadata["backend"]
+    saved_backend = payload["backend"]
     selected_backend = backend if backend is not None else saved_backend
     if use_numba is not None:
         selected_backend = "numba" if use_numba else "python"
@@ -175,54 +166,93 @@ def load_model(path, backend=None, use_numba=None):
     ReLULayer = backend_module["ReLULayer"]
     ProblemType = backend_module["ProblemType"]
 
+    np = None
+    if selected_backend == "numba":
+        import numpy as np
+
     layers = []
-    with np.load(weights_path, allow_pickle=False) as arrays:
-        for layer_index, layer_metadata in enumerate(metadata["layers"]):
-            layer_type = layer_metadata["type"]
-            layer_key = f"layer_{layer_index}"
+    for layer_payload in payload["layers"]:
+        layer_type = layer_payload["type"]
 
-            if layer_type == "ConvolutionalLayer":
-                layer = ConvolutionalLayer(
-                    nb_filters=layer_metadata["nb_filters"],
-                    filter_size=layer_metadata["filter_size"],
-                    input_depth=layer_metadata["input_depth"],
-                )
-                filters = arrays[f"{layer_key}_filters"]
-                biases = arrays[f"{layer_key}_biases"]
-                if selected_backend == "python":
-                    layer.filters = filters.tolist()
-                    layer.biases = biases.tolist()
-                else:
-                    layer.filters = filters.astype(np.float32, copy=True)
-                    layer.biases = biases.astype(np.float32, copy=True)
-            elif layer_type == "FullyConnectedLayer":
-                layer = FullyConnectedLayer(
-                    input_size=layer_metadata["input_size"],
-                    output_size=layer_metadata["output_size"],
-                )
-                weights = arrays[f"{layer_key}_weights"]
-                biases = arrays[f"{layer_key}_biases"]
-                if selected_backend == "python":
-                    layer.weights = weights.tolist()
-                    layer.biases = biases.tolist()
-                else:
-                    layer.weights = weights.astype(np.float32, copy=True)
-                    layer.biases = biases.astype(np.float32, copy=True)
-            elif layer_type == "PoolingLayer":
-                layer = PoolingLayer(
-                    pool_size=layer_metadata["pool_size"],
-                    stride=layer_metadata["stride"],
-                    pooling_mode=layer_metadata["pooling_mode"],
-                    padding=layer_metadata["padding"],
-                )
-            elif layer_type == "FlattenLayer":
-                layer = FlattenLayer()
-            elif layer_type == "ReLULayer":
-                layer = ReLULayer()
+        if layer_type == "ConvolutionalLayer":
+            layer = ConvolutionalLayer(
+                nb_filters=layer_payload["nb_filters"],
+                filter_size=layer_payload["filter_size"],
+                input_depth=layer_payload["input_depth"],
+            )
+            if selected_backend == "python":
+                layer.filters = layer_payload["filters"]
+                layer.biases = layer_payload["biases"]
             else:
-                raise ValueError(f"Unsupported layer type for loading: {layer_type}")
+                layer.filters = np.asarray(layer_payload["filters"], dtype=np.float32)
+                layer.biases = np.asarray(layer_payload["biases"], dtype=np.float32)
+        elif layer_type == "FullyConnectedLayer":
+            layer = FullyConnectedLayer(
+                input_size=layer_payload["input_size"],
+                output_size=layer_payload["output_size"],
+            )
+            if selected_backend == "python":
+                layer.weights = layer_payload["weights"]
+                layer.biases = layer_payload["biases"]
+            else:
+                layer.weights = np.asarray(layer_payload["weights"], dtype=np.float32)
+                layer.biases = np.asarray(layer_payload["biases"], dtype=np.float32)
+        elif layer_type == "PoolingLayer":
+            layer = PoolingLayer(
+                pool_size=layer_payload["pool_size"],
+                stride=layer_payload["stride"],
+                pooling_mode=layer_payload["pooling_mode"],
+                padding=layer_payload["padding"],
+            )
+        elif layer_type == "FlattenLayer":
+            layer = FlattenLayer()
+        elif layer_type == "ReLULayer":
+            layer = ReLULayer()
+        else:
+            raise ValueError(f"Unsupported layer type for loading: {layer_type}")
 
-            layers.append(layer)
+        layers.append(layer)
 
-    problem_type = ProblemType(metadata["problem_type"])
+    problem_type = ProblemType(payload["problem_type"])
     return NeuralNetwork(layers=layers, problem_type=problem_type)
+
+
+def save_training_state(network, path, *, training_meta: dict | None = None):
+    """Save model weights **and** training session metadata.
+
+    The file written is ``<path>_session.json`` next to the regular model
+    checkpoint.  ``training_meta`` is an arbitrary dict that the caller can
+    fill with whatever it needs to resume later (completed epochs, step
+    within an epoch, lr, loss history, dataset config, …).
+    """
+    # First save the regular model checkpoint
+    model_path = save_model(network, path)
+
+    # Then write the session sidecar
+    session_path = _resolve_session_path(model_path)
+    payload = {
+        "model_path": str(model_path),
+        "training_meta": training_meta or {},
+    }
+    with session_path.open("w", encoding="utf-8") as f:
+        json.dump(payload, f)
+    return model_path, session_path
+
+
+def load_training_state(path, backend=None):
+    """Load model + training session metadata written by ``save_training_state``.
+
+    Returns ``(network, training_meta_dict)``.  If no session file is found,
+    ``training_meta`` is an empty dict.
+    """
+    json_path = _resolve_json_path(path)
+    network = load_model(json_path, backend=backend)
+
+    session_path = _resolve_session_path(json_path)
+    training_meta: dict = {}
+    if session_path.exists():
+        with session_path.open("r", encoding="utf-8") as f:
+            payload = json.load(f)
+        training_meta = payload.get("training_meta", {})
+
+    return network, training_meta

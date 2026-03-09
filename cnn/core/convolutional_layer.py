@@ -1,3 +1,4 @@
+import math
 from random import uniform
 
 class ConvolutionalLayer:
@@ -8,8 +9,9 @@ class ConvolutionalLayer:
         self.input_depth = input_depth
         self.nb_channel = 0
         
+        limit = math.sqrt(6.0 / (input_depth * filter_size * filter_size))
         self.biases = [0.0 for _ in range(self.nb_filters)]
-        self.filters = [[[[uniform(-1.0, 1.0) for column in range(self.filter_size)] for row in range(self.filter_size)] for layer in range(self.input_depth)] for filter in range(self.nb_filters)]
+        self.filters = [[[[uniform(-limit, limit) for column in range(self.filter_size)] for row in range(self.filter_size)] for layer in range(self.input_depth)] for filter in range(self.nb_filters)]
         
     def forward(self, input_data):
         self.input_data = input_data

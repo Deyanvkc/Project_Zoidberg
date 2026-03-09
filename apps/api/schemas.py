@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+BackendChoice = Literal["auto", "python", "numba"]
+TrainBackendChoice = Literal["python", "numba"]
+TrainingStatus = Literal["idle", "running", "paused", "stopped", "completed", "error"]
+
+
+class TrainStartRequest(BaseModel):
+    backend: TrainBackendChoice = "python"
+    epochs: int = Field(default=2, ge=1, le=500)
+    learning_rate: float = Field(default=0.01, gt=0)
+    lr_decay: float = Field(default=1.0, gt=0)
+    train_limit: int = Field(default=1000, ge=0)
+    test_limit: int = Field(default=200, ge=0)
+    seed: int = 42
+    save_base_path: str = "checkpoints/mnist_cnn"
+    checkpoint_every: int = Field(default=0, ge=0)
+    early_stop_patience: int = Field(default=0, ge=0)
+    resume_from_disk: bool = False
+
+
+class TrainState(BaseModel):
+    status: TrainingStatus
+    message: str
+    started_at: datetime | None = None
+    updated_at: datetime
+    completed_epochs: int
+    last_step: int
+    total_epochs: int
+    progress_pct: int
+    current_epoch: int
+    current_step: int
+    current_loss: float | None = None
+    epoch_losses: list[float]
+    epoch_accuracies: list[float]
+    logs: list[str]
+
+
+class TrainControlResponse(BaseModel):
+    ok: bool
+    detail: str
+    state: TrainState
+
+
+class EvaluateRequest(BaseModel):
+    model_base_path: str = "checkpoints/mnist_cnn"
+    backend_choice: BackendChoice = "auto"
+    test_limit: int = Field(default=500, ge=0)
+    seed: int = 123
+    force_reload: bool = False
+
+
+class PerClassResult(BaseModel):
+    digit: int
+    correct: int
+    total: int
+    accuracy: float
+
+
+class EvaluateResponse(BaseModel):
+    model_path: str
+    backend: Literal["python", "numba"]
+    samples: int
+    accuracy: float
+    per_class: list[PerClassResult]
+
+
+class PredictRequest(BaseModel):
+    model_base_path: str = "checkpoints/mnist_cnn"
+    backend_choice: BackendChoice = "auto"
+    image_data: str
+    top_k: int = Field(default=3, ge=1, le=10)
+    force_reload: bool = False
+
+
+class PredictionItem(BaseModel):
+    digit: int
+    score: float
+
+
+class PredictResponse(BaseModel):
+    backend: Literal["python", "numba"]
+    predicted_digit: int
+    top_k: list[PredictionItem]
+    probabilities: list[float]
+    preprocessed_image_data: str
+
+
+class CheckpointsResponse(BaseModel):
+    items: list[str]
+
+
+class EventEnvelope(BaseModel):
+    id: int
+    type: str
+    timestamp: datetime
+    message: str
+    data: dict
+    state: TrainState

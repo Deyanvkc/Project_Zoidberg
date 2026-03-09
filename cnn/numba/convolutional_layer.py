@@ -1,3 +1,4 @@
+import math
 from random import uniform
 
 import numpy as np
@@ -31,12 +32,13 @@ class ConvolutionalLayer:
         self.input_depth = input_depth
         self.nb_channel = 0
 
+        limit = math.sqrt(6.0 / (self.input_depth * self.filter_size * self.filter_size))
         self.biases = np.zeros((self.nb_filters,), dtype=np.float32)
         self.filters = np.array(
             [
                 [
                     [
-                        [uniform(-1.0, 1.0) for _ in range(self.filter_size)]
+                        [uniform(-limit, limit) for _ in range(self.filter_size)]
                         for __ in range(self.filter_size)
                     ]
                     for ___ in range(self.input_depth)

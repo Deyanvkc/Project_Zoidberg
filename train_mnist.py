@@ -113,6 +113,15 @@ def one_hot(label, class_count=10):
     return vector
 
 
+def normalize_limit(limit, name):
+    if limit is None:
+        return None
+    value = int(limit)
+    if value < 0:
+        raise ValueError(f"{name} must be >= 0 or None, got {limit}")
+    return value
+
+
 def build_subset(images, labels, rows, cols, limit, seed):
     indices = list(range(len(labels)))
     random.Random(seed).shuffle(indices)
@@ -198,7 +207,14 @@ def train_mnist(
     data_dir=REPO_ROOT / "data" / "mnist",
     seed=42,
     use_numba=False,
+    on_step=None,
 ):
+    epochs = int(epochs)
+    if epochs < 1:
+        raise ValueError(f"epochs must be >= 1, got {epochs}")
+    train_limit = normalize_limit(train_limit, "train_limit")
+    test_limit = normalize_limit(test_limit, "test_limit")
+
     backend = load_backend(use_numba=use_numba)
 
     train_images_path = resolve_mnist_path(
@@ -242,6 +258,7 @@ def train_mnist(
         true_labels=train_targets,
         epochs=epochs,
         learning_rate=learning_rate,
+        on_step=on_step,
     )
 
     accuracy = evaluate_accuracy(network, test_dataset, test_raw_labels)
@@ -251,8 +268,8 @@ def train_mnist(
 
 if __name__ == "__main__":
     DATA_DIR = REPO_ROOT / "data" / "mnist"
-    EPOCHS = 150
-    LEARNING_RATE = 0.04
+    EPOCHS = 20
+    LEARNING_RATE = 0.01
     TRAIN_LIMIT = 10000
     TEST_LIMIT = 1000
     SEED = 42

@@ -1,3 +1,4 @@
+import math
 from random import uniform
 
 class FullyConnectedLayer:
@@ -6,7 +7,8 @@ class FullyConnectedLayer:
         self.output_size = output_size
         self.input_data = []
         
-        self.weights = [[uniform(-1.0,1.0) for __ in range(output_size)] for _ in range(input_size)]
+        limit = math.sqrt(6.0 / input_size)
+        self.weights = [[uniform(-limit, limit) for __ in range(output_size)] for _ in range(input_size)]
         self.biases = [0.0 for _ in range(output_size)]
         
     def forward(self, input_data):

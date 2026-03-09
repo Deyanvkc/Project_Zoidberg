@@ -1,0 +1,568 @@
+from __future__ import annotations
+
+import sys
+import threading
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import train_mnist
+from model_io import load_training_state, save_training_state
+
+from .mnist_service import backend_from_network, set_model_cache
+
+
+MNIST_TRAIN_SAMPLES = 60000
+PROBE_MAX_SAMPLES = 200
+
+
+class TrainingManager:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._events_cond = threading.Condition(self._lock)
+        self._events: deque[dict[str, Any]] = deque(maxlen=4000)
+        self._event_id = 0
+
+        self._thread: threading.Thread | None = None
+        self._stop_flag: threading.Event | None = None
+        self._pause_flag: threading.Event | None = None
+
+        self._network = None
+        self._running_total_steps = 0
+        self._running_global_steps = 0
+
+        self._status = "idle"
+        self._message = "Ready"
+        self._started_at: datetime | None = None
+        self._updated_at = self._now()
+
+        self._session: dict[str, Any] = {}
+        self._reset_session_locked()
+
+    @staticmethod
+    def _now() -> datetime:
+        return datetime.now(timezone.utc)
+
+    @staticmethod
+    def _serialize_dt(value: datetime | None) -> str | None:
+        return value.isoformat() if value is not None else None
+
+    def _reset_session_locked(self) -> None:
+        self._session = {
+            "epoch_losses": [],
+            "epoch_accuracies": [],
+            "log_lines": [],
+            "completed_epochs": 0,
+            "last_step": 0,
+            "total_epochs": 0,
+            "is_paused": False,
+            "backend_name": None,
+            "learning_rate": 0.01,
+            "lr_decay": 1.0,
+            "train_limit": None,
+            "test_limit": None,
+            "seed": 42,
+            "save_path": "",
+            "checkpoint_every": 0,
+            "early_stop_patience": 0,
+            "best_epoch_loss": float("inf"),
+            "patience_counter": 0,
+            "current_epoch": 0,
+            "current_step": 0,
+            "current_loss": None,
+            "progress_pct": 0,
+        }
+
+    def _build_training_meta_locked(self) -> dict[str, Any]:
+        return {
+            "completed_epochs": self._session["completed_epochs"],
+            "last_step": self._session["last_step"],
+            "total_epochs": self._session["total_epochs"],
+            "epoch_losses": self._session["epoch_losses"],
+            "epoch_accuracies": self._session["epoch_accuracies"],
+            "log_lines": self._session["log_lines"][-200:],
+            "best_epoch_loss": self._session["best_epoch_loss"],
+            "patience_counter": self._session["patience_counter"],
+            "backend_name": self._session["backend_name"],
+            "learning_rate": self._session["learning_rate"],
+            "lr_decay": self._session["lr_decay"],
+            "train_limit": self._session["train_limit"],
+            "test_limit": self._session["test_limit"],
+            "seed": self._session["seed"],
+            "save_path": self._session["save_path"],
+            "checkpoint_every": self._session["checkpoint_every"],
+            "early_stop_patience": self._session["early_stop_patience"],
+        }
+
+    def _restore_session_from_meta_locked(self, meta: dict[str, Any]) -> None:
+        self._session["completed_epochs"] = meta.get("completed_epochs", 0)
+        self._session["last_step"] = meta.get("last_step", 0)
+        self._session["total_epochs"] = meta.get("total_epochs", 0)
+        self._session["epoch_losses"] = meta.get("epoch_losses", [])
+        self._session["epoch_accuracies"] = meta.get("epoch_accuracies", [])
+        self._session["log_lines"] = meta.get("log_lines", [])
+        self._session["best_epoch_loss"] = meta.get("best_epoch_loss", float("inf"))
+        self._session["patience_counter"] = meta.get("patience_counter", 0)
+        self._session["backend_name"] = meta.get("backend_name")
+        self._session["learning_rate"] = meta.get("learning_rate", 0.01)
+        self._session["lr_decay"] = meta.get("lr_decay", 1.0)
+        self._session["train_limit"] = meta.get("train_limit")
+        self._session["test_limit"] = meta.get("test_limit")
+        self._session["seed"] = meta.get("seed", 42)
+        self._session["save_path"] = meta.get("save_path", "")
+        self._session["checkpoint_every"] = meta.get("checkpoint_every", 0)
+        self._session["early_stop_patience"] = meta.get("early_stop_patience", 0)
+        self._session["is_paused"] = True
+
+    def _state_snapshot_locked(self) -> dict[str, Any]:
+        return {
+            "status": self._status,
+            "message": self._message,
+            "started_at": self._serialize_dt(self._started_at),
+            "updated_at": self._serialize_dt(self._updated_at),
+            "completed_epochs": self._session["completed_epochs"],
+            "last_step": self._session["last_step"],
+            "total_epochs": self._session["total_epochs"],
+            "progress_pct": int(self._session["progress_pct"]),
+            "current_epoch": self._session["current_epoch"],
+            "current_step": self._session["current_step"],
+            "current_loss": self._session["current_loss"],
+            "epoch_losses": list(self._session["epoch_losses"]),
+            "epoch_accuracies": list(self._session["epoch_accuracies"]),
+            "logs": list(self._session["log_lines"][-120:]),
+        }
+
+    def get_state(self) -> dict[str, Any]:
+        with self._lock:
+            return self._state_snapshot_locked()
+
+    def _append_log_locked(self, message: str) -> None:
+        self._session["log_lines"].append(message)
+        if len(self._session["log_lines"]) > 600:
+            self._session["log_lines"].pop(0)
+
+    def _set_status_locked(self, status: str, message: str) -> None:
+        self._status = status
+        self._message = message
+        self._updated_at = self._now()
+
+    def _emit(self, event_type: str, *, message: str = "", data: dict[str, Any] | None = None) -> None:
+        with self._events_cond:
+            self._event_id += 1
+            event = {
+                "id": self._event_id,
+                "type": event_type,
+                "timestamp": self._serialize_dt(self._now()),
+                "message": message,
+                "data": data or {},
+                "state": self._state_snapshot_locked(),
+            }
+            self._events.append(event)
+            self._events_cond.notify_all()
+
+    def wait_for_events(self, last_event_id: int, timeout: float = 15.0) -> list[dict[str, Any]]:
+        with self._events_cond:
+            has_new = lambda: self._events and self._events[-1]["id"] > last_event_id
+            if not has_new():
+                self._events_cond.wait(timeout=timeout)
+            return [event for event in self._events if event["id"] > last_event_id]
+
+    def start(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                raise RuntimeError("Training is already running.")
+
+            self._stop_flag = threading.Event()
+            self._pause_flag = threading.Event()
+            self._running_global_steps = 0
+            self._running_total_steps = 0
+
+            self._set_status_locked("running", "Training started")
+            self._started_at = self._now()
+            self._session["progress_pct"] = 0
+            self._session["current_step"] = 0
+            self._session["current_loss"] = None
+
+            self._thread = threading.Thread(
+                target=self._train_worker,
+                args=(payload,),
+                daemon=True,
+                name="mnist-training-worker",
+            )
+            self._thread.start()
+
+        self._emit("state", message="Training started")
+        return self.get_state()
+
+    def pause(self) -> dict[str, Any]:
+        with self._lock:
+            if self._status != "running" or self._pause_flag is None:
+                raise RuntimeError("Training is not running.")
+            self._pause_flag.set()
+            self._set_status_locked("running", "Pause requested")
+            self._append_log_locked("[pause] requested; finishing current step.")
+
+        self._emit("control", message="Pause requested")
+        return self.get_state()
+
+    def stop(self) -> dict[str, Any]:
+        with self._lock:
+            if self._status != "running" or self._stop_flag is None:
+                raise RuntimeError("Training is not running.")
+            self._stop_flag.set()
+            self._append_log_locked("[stop] requested; finishing current step.")
+            self._set_status_locked("running", "Stop requested")
+
+        self._emit("control", message="Stop requested")
+        return self.get_state()
+
+    def _update_progress_locked(self) -> None:
+        if self._running_total_steps <= 0:
+            self._session["progress_pct"] = 0
+            return
+        pct = int(min(100, (self._running_global_steps / self._running_total_steps) * 100))
+        self._session["progress_pct"] = pct
+
+    def _train_worker(self, payload: dict[str, Any]) -> None:
+        with self._lock:
+            epochs = int(payload["epochs"])
+            learning_rate = float(payload["learning_rate"])
+            lr_decay = float(payload["lr_decay"])
+            train_limit_val = None if int(payload["train_limit"]) == 0 else int(payload["train_limit"])
+            test_limit_val = None if int(payload["test_limit"]) == 0 else int(payload["test_limit"])
+            seed = int(payload["seed"])
+            checkpoint_every = int(payload["checkpoint_every"])
+            early_stop_patience = int(payload["early_stop_patience"])
+            save_path = str(payload["save_base_path"]).strip()
+            backend = str(payload["backend"])
+            resume_from_disk = bool(payload.get("resume_from_disk", False))
+
+            resuming = False
+            start_epoch = 0
+            start_step = 0
+            disk_resume_error: str | None = None
+
+            if resume_from_disk and save_path:
+                try:
+                    session_json = str(Path(save_path).with_suffix(".json"))
+                    network, meta = load_training_state(session_json, backend=backend)
+                    self._restore_session_from_meta_locked(meta)
+                    self._network = network
+                    set_model_cache(network, session_json, self._session["backend_name"] or backend)
+                    start_epoch = self._session["completed_epochs"]
+                    start_step = self._session["last_step"]
+                    self._session["total_epochs"] = start_epoch + epochs
+                    resuming = True
+                except Exception as exc:  # pragma: no cover - IO/env dependent
+                    disk_resume_error = str(exc)
+
+            if not resuming and self._session["is_paused"] and self._network is not None:
+                start_epoch = self._session["completed_epochs"]
+                start_step = self._session["last_step"]
+                self._session["total_epochs"] = start_epoch + epochs
+                resuming = True
+
+            if not resuming:
+                self._reset_session_locked()
+                self._session["total_epochs"] = epochs
+                self._session["backend_name"] = backend
+                self._session["learning_rate"] = learning_rate
+                self._session["lr_decay"] = lr_decay
+                self._session["train_limit"] = train_limit_val
+                self._session["test_limit"] = test_limit_val
+                self._session["seed"] = seed
+                self._session["save_path"] = save_path
+                self._session["checkpoint_every"] = checkpoint_every
+                self._session["early_stop_patience"] = early_stop_patience
+
+            s_backend = self._session["backend_name"] or backend
+            s_lr = self._session["learning_rate"]
+            s_lr_decay = self._session["lr_decay"]
+            s_train_limit = self._session["train_limit"]
+            s_test_limit = self._session["test_limit"]
+            s_seed = self._session["seed"]
+            s_save_path = self._session["save_path"]
+            s_ckpt_every = self._session["checkpoint_every"]
+            s_es_patience = self._session["early_stop_patience"]
+            total_epochs = self._session["total_epochs"]
+
+            self._session["is_paused"] = False
+            self._session["current_epoch"] = start_epoch
+            self._session["current_step"] = start_step
+            self._session["current_loss"] = None
+
+            total_steps_per_epoch = (
+                MNIST_TRAIN_SAMPLES
+                if s_train_limit is None
+                else min(max(int(s_train_limit), 0), MNIST_TRAIN_SAMPLES)
+            )
+            remaining = max(total_epochs - start_epoch, 0)
+            initial_offset = min(max(start_step, 0), total_steps_per_epoch) if remaining > 0 else 0
+            self._running_total_steps = max(remaining * total_steps_per_epoch - initial_offset, 0)
+            self._running_global_steps = 0
+            self._update_progress_locked()
+
+            if disk_resume_error is not None:
+                self._append_log_locked(
+                    "[resume] disk checkpoint load failed; starting a new run. "
+                    f"Reason: {disk_resume_error}"
+                )
+
+            action = "resume" if resuming else "start"
+            self._append_log_locked(
+                f"[{action}] backend={s_backend} epochs={start_epoch}->{total_epochs} "
+                f"lr={s_lr} lr_decay={s_lr_decay} train_limit={s_train_limit} "
+                f"test_limit={s_test_limit} seed={s_seed} step={start_step}"
+            )
+
+            epoch_losses = self._session["epoch_losses"]
+            epoch_accuracies = self._session["epoch_accuracies"]
+            best_epoch_loss = self._session["best_epoch_loss"]
+            patience_counter = self._session["patience_counter"]
+
+        self._emit("log", message="Training setup complete")
+
+        loss_history: list[float] = []
+        running_loss_sum = 0.0
+        current_first_step = 0
+        current_epoch_total_steps = 1
+        step_log_interval = 1
+        probe_interval_steps = 1
+        probe_dataset: list[Any] = []
+        probe_labels: list[int] = []
+        network = None
+
+        def on_step(epoch: int, step: int, total_steps: int, loss: float) -> bool:
+            nonlocal running_loss_sum
+            loss_history.append(float(loss))
+            running_loss_sum += float(loss)
+            with self._lock:
+                self._session["last_step"] = step + 1
+                self._session["current_epoch"] = epoch + 1
+                self._session["current_step"] = step + 1
+                self._session["current_loss"] = float(loss)
+                self._running_global_steps += 1
+                self._update_progress_locked()
+
+                stop_flag = self._stop_flag.is_set() if self._stop_flag is not None else False
+                pause_flag = self._pause_flag.is_set() if self._pause_flag is not None else False
+
+            if stop_flag or pause_flag:
+                return True
+
+            steps_in_epoch = max(step - current_first_step + 1, 1)
+            should_log_progress = (
+                steps_in_epoch == 1
+                or steps_in_epoch % step_log_interval == 0
+                or steps_in_epoch == current_epoch_total_steps
+            )
+            if should_log_progress:
+                running_mean_loss = running_loss_sum / max(steps_in_epoch, 1)
+                probe_acc: float | None = None
+                should_probe = (
+                    len(probe_dataset) > 0
+                    and (
+                        steps_in_epoch % probe_interval_steps == 0
+                        or steps_in_epoch == current_epoch_total_steps
+                    )
+                )
+                if should_probe:
+                    probe_acc = train_mnist.evaluate_accuracy(network, probe_dataset, probe_labels)
+
+                log_line = (
+                    f"[epoch {epoch + 1}/{total_epochs} step {steps_in_epoch}/{current_epoch_total_steps}] "
+                    f"running_loss={running_mean_loss:.4f}"
+                )
+                if probe_acc is not None:
+                    log_line += f" probe_test_acc={probe_acc * 100:.2f}%"
+
+                with self._lock:
+                    self._append_log_locked(log_line)
+                self._emit(
+                    "log",
+                    message=log_line,
+                    data={
+                        "epoch": epoch,
+                        "step": step,
+                        "steps_in_epoch": steps_in_epoch,
+                        "total_steps_in_epoch": current_epoch_total_steps,
+                        "running_loss": running_mean_loss,
+                        "probe_test_acc": probe_acc,
+                    },
+                )
+
+            if (step + 1) % 25 == 0 or (step + 1) == total_steps:
+                self._emit(
+                    "step",
+                    data={
+                        "epoch": epoch,
+                        "step": step,
+                        "total_steps": total_steps,
+                        "loss": float(loss),
+                    },
+                )
+            return False
+
+        try:
+            flags = {"use_numba": s_backend == "numba"}
+            backend_module = train_mnist.load_backend(**flags)
+            data_dir = REPO_ROOT / "data" / "mnist"
+
+            tr_images_path = train_mnist.resolve_mnist_path(
+                data_dir, "train-images.idx3-ubyte", "train-images-idx3-ubyte"
+            )
+            tr_labels_path = train_mnist.resolve_mnist_path(
+                data_dir, "train-labels.idx1-ubyte", "train-labels-idx1-ubyte"
+            )
+            te_images_path = train_mnist.resolve_mnist_path(
+                data_dir, "t10k-images.idx3-ubyte", "t10k-images-idx3-ubyte"
+            )
+            te_labels_path = train_mnist.resolve_mnist_path(
+                data_dir, "t10k-labels.idx1-ubyte", "t10k-labels-idx1-ubyte"
+            )
+
+            tr_imgs, tr_rows, tr_cols = train_mnist.read_idx_images(tr_images_path)
+            tr_lbls = train_mnist.read_idx_labels(tr_labels_path)
+            te_imgs, te_rows, te_cols = train_mnist.read_idx_images(te_images_path)
+            te_lbls = train_mnist.read_idx_labels(te_labels_path)
+
+            tr_dataset, tr_targets, _ = train_mnist.build_subset(
+                tr_imgs, tr_lbls, tr_rows, tr_cols, s_train_limit, s_seed
+            )
+            te_dataset, _, te_raw = train_mnist.build_subset(
+                te_imgs, te_lbls, te_rows, te_cols, s_test_limit, s_seed + 1
+            )
+            probe_count = min(len(te_dataset), PROBE_MAX_SAMPLES)
+            probe_dataset = te_dataset[:probe_count]
+            probe_labels = te_raw[:probe_count]
+
+            network = self._network if (resuming and self._network is not None) else train_mnist.build_network(backend_module)
+            remaining_epochs = max(total_epochs - start_epoch, 0)
+
+            for ep_offset in range(remaining_epochs):
+                ep = start_epoch + ep_offset
+
+                if (self._stop_flag and self._stop_flag.is_set()) or (
+                    self._pause_flag and self._pause_flag.is_set()
+                ):
+                    break
+
+                effective_lr = s_lr * (s_lr_decay ** ep)
+                first_step = start_step if ep_offset == 0 else 0
+
+                with self._lock:
+                    self._append_log_locked(
+                        f"[epoch {ep + 1}/{total_epochs}] lr={effective_lr:.6f}"
+                        + (f" resume_step={first_step}" if first_step else "")
+                    )
+                    self._session["current_epoch"] = ep + 1
+                    self._session["current_step"] = first_step
+                self._emit("epoch_start", data={"epoch": ep})
+
+                loss_history.clear()
+                running_loss_sum = 0.0
+                current_first_step = first_step
+                current_epoch_total_steps = max(len(tr_dataset) - first_step, 1)
+                step_log_interval = max(1, current_epoch_total_steps // 8)
+                probe_interval_steps = max(1, current_epoch_total_steps // 4)
+                network.train(
+                    dataset=tr_dataset,
+                    true_labels=tr_targets,
+                    epochs=1,
+                    learning_rate=effective_lr,
+                    on_step=on_step,
+                    start_epoch=ep,
+                    start_step=first_step,
+                )
+
+                if (self._stop_flag and self._stop_flag.is_set()) or (
+                    self._pause_flag and self._pause_flag.is_set()
+                ):
+                    break
+
+                mean_loss = sum(loss_history) / len(loss_history) if loss_history else float("nan")
+                acc = train_mnist.evaluate_accuracy(network, te_dataset, te_raw)
+
+                with self._lock:
+                    self._session["last_step"] = 0
+                    self._session["completed_epochs"] = ep + 1
+                    epoch_losses.append(float(mean_loss))
+                    epoch_accuracies.append(float(acc))
+                    self._append_log_locked(
+                        f"[epoch {ep + 1}/{total_epochs}] mean_loss={mean_loss:.4f} "
+                        f"test_acc={acc * 100:.2f}%"
+                    )
+
+                    if s_es_patience > 0:
+                        if mean_loss < best_epoch_loss:
+                            best_epoch_loss = mean_loss
+                            patience_counter = 0
+                        else:
+                            patience_counter += 1
+                            if patience_counter >= s_es_patience:
+                                self._append_log_locked(
+                                    f"[early stop] no improvement for {patience_counter} epochs."
+                                )
+                                self._session["best_epoch_loss"] = best_epoch_loss
+                                self._session["patience_counter"] = patience_counter
+                                self._emit("epoch_end", data={"epoch": ep})
+                                break
+
+                    self._session["best_epoch_loss"] = best_epoch_loss
+                    self._session["patience_counter"] = patience_counter
+
+                if s_save_path and s_ckpt_every > 0 and (ep + 1) % s_ckpt_every == 0:
+                    with self._lock:
+                        meta = self._build_training_meta_locked()
+                    ckpt_path = f"{s_save_path}_ep{ep + 1}"
+                    save_training_state(network, ckpt_path, training_meta=meta)
+                    with self._lock:
+                        self._append_log_locked(f"[checkpoint] saved {ckpt_path}.json")
+
+                self._emit("epoch_end", data={"epoch": ep})
+
+            with self._lock:
+                self._network = network
+                if s_save_path:
+                    set_model_cache(network, s_save_path, backend_from_network(network))
+
+                paused = self._pause_flag.is_set() if self._pause_flag is not None else False
+                stopped = self._stop_flag.is_set() if self._stop_flag is not None else False
+
+                if paused:
+                    self._session["is_paused"] = True
+                    if s_save_path:
+                        meta = self._build_training_meta_locked()
+                        save_training_state(network, s_save_path, training_meta=meta)
+                        self._append_log_locked(f"[paused] saved {s_save_path}.json")
+                    self._set_status_locked("paused", "Training paused")
+                    final_event = "paused"
+                elif stopped:
+                    if s_save_path:
+                        meta = self._build_training_meta_locked()
+                        save_training_state(network, s_save_path, training_meta=meta)
+                        self._append_log_locked(f"[stopped] saved {s_save_path}.json")
+                    self._set_status_locked("stopped", "Training stopped")
+                    final_event = "stopped"
+                else:
+                    self._session["progress_pct"] = 100
+                    if s_save_path:
+                        meta = self._build_training_meta_locked()
+                        save_training_state(network, s_save_path, training_meta=meta)
+                        self._append_log_locked(f"[done] saved {s_save_path}.json")
+                    self._set_status_locked("completed", "Training completed")
+                    final_event = "completed"
+
+            self._emit(final_event, message=self._message)
+
+        except Exception as exc:  # pragma: no cover - depends on runtime env
+            with self._lock:
+                self._append_log_locked(f"[error] {exc}")
+                self._set_status_locked("error", f"Training failed: {exc}")
+            self._emit("error", message=str(exc))

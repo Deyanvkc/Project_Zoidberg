@@ -1,3 +1,4 @@
+import math
 from random import uniform
 
 import numpy as np
@@ -27,8 +28,9 @@ class FullyConnectedLayer:
         self.output_size = output_size
         self.input_data = []
 
+        limit = math.sqrt(6.0 / input_size)
         self.weights = np.array(
-            [[uniform(-1.0, 1.0) for __ in range(output_size)] for _ in range(input_size)],
+            [[uniform(-limit, limit) for __ in range(output_size)] for _ in range(input_size)],
             dtype=np.float32,
         )
         self.biases = np.zeros((output_size,), dtype=np.float32)
