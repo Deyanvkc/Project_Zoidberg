@@ -1,2 +1,8 @@
 data/*
+checkpoints/*
 __pycache__
+apps/web/node_modules/
+apps/web/dist/
+apps/web/.vite/
+apps/api/__pycache__/
+apps/api/services/__pycache__/
