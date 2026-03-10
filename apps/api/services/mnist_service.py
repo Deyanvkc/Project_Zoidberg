@@ -76,7 +76,7 @@ def load_or_reuse_model(model_path: str, backend_choice: str, *, force_reload: b
     return network, selected_backend
 
 
-def load_test_subset(test_limit: int | None, seed: int):
+def load_test_subset(test_limit: int | None):
     data_dir = REPO_ROOT / "data" / "mnist"
     test_images_path = train_mnist.resolve_mnist_path(
         data_dir, "t10k-images.idx3-ubyte", "t10k-images-idx3-ubyte"
@@ -88,7 +88,7 @@ def load_test_subset(test_limit: int | None, seed: int):
     test_images, rows, cols = train_mnist.read_idx_images(test_images_path)
     test_labels = train_mnist.read_idx_labels(test_labels_path)
     test_dataset, _, test_raw_labels = train_mnist.build_subset(
-        test_images, test_labels, rows, cols, test_limit, seed
+        test_images, test_labels, rows, cols, test_limit
     )
     return test_dataset, test_raw_labels
 
@@ -109,7 +109,6 @@ def evaluate_saved_model(
     model_base_path: str,
     backend_choice: str,
     test_limit: int,
-    seed: int,
     force_reload: bool,
 ):
     network, backend_used = load_or_reuse_model(
@@ -118,7 +117,7 @@ def evaluate_saved_model(
         force_reload=force_reload,
     )
     limit = None if int(test_limit) == 0 else int(test_limit)
-    test_dataset, test_labels = load_test_subset(limit, int(seed))
+    test_dataset, test_labels = load_test_subset(limit)
     accuracy = train_mnist.evaluate_accuracy(network, test_dataset, test_labels)
 
     class_correct = [0] * 10
@@ -197,6 +196,62 @@ def preprocess_image_payload(image_data: str):
     pil_image = pil_image.resize((28, 28), Image.Resampling.BILINEAR)
     arr = np.asarray(pil_image, dtype=np.float32) / 255.0
     return [arr.tolist()], arr
+
+
+def get_network_info(
+    model_base_path: str,
+    backend_choice: str,
+    force_reload: bool,
+) -> dict:
+    """Return architecture description + conv filter weights for the CNN visualizer."""
+    network, backend_used = load_or_reuse_model(
+        model_base_path,
+        backend_choice,
+        force_reload=force_reload,
+    )
+
+    layers: list[dict] = []
+    for layer in network.layers:
+        layer_type = layer.__class__.__name__
+        info: dict = {"type": layer_type}
+
+        if layer_type == "ConvolutionalLayer":
+            # layer.filters shape: (nb_filters, input_depth, filter_size, filter_size)
+            raw = layer.filters
+            nb_f = int(layer.nb_filters)
+            in_d = int(layer.input_depth)
+            f_sz = int(layer.filter_size)
+            info["nb_filters"] = nb_f
+            info["filter_size"] = f_sz
+            info["input_depth"] = in_d
+
+            normalized_filters: list[list[list[float]]] = []
+            for fi in range(nb_f):
+                for di in range(in_d):
+                    kernel = raw[fi][di]  # 2D: filter_size x filter_size
+                    flat = [float(v) for row in kernel for v in row]
+                    mn, mx = min(flat), max(flat)
+                    rng = mx - mn if mx != mn else 1.0
+                    norm_kernel = [
+                        [(float(v) - mn) / rng for v in row]
+                        for row in kernel
+                    ]
+                    normalized_filters.append(norm_kernel)
+            info["filters"] = normalized_filters
+
+        elif layer_type == "FullyConnectedLayer":
+            info["input_size"] = int(layer.input_size)
+            info["output_size"] = int(layer.output_size)
+
+        elif layer_type == "PoolingLayer":
+            info["pool_size"] = int(layer.pool_size)
+            info["stride"] = int(layer.stride)
+            if hasattr(layer, "pooling_mode"):
+                info["pooling_mode"] = str(layer.pooling_mode)
+
+        layers.append(info)
+
+    return {"backend": backend_used, "layers": layers}
 
 
 def predict_drawn_digit(

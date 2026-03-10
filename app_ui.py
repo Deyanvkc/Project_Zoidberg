@@ -147,7 +147,7 @@ def _load_test_subset(test_limit, seed):
     test_images, rows, cols = train_mnist.read_idx_images(test_images_path)
     test_labels = train_mnist.read_idx_labels(test_labels_path)
     test_dataset, _, test_raw_labels = train_mnist.build_subset(
-        test_images, test_labels, rows, cols, test_limit, seed
+        test_images, test_labels, rows, cols, test_limit
     )
     return test_dataset, test_raw_labels
 
@@ -490,10 +490,10 @@ def train_from_ui(
             te_lbls = train_mnist.read_idx_labels(te_labels_path)
 
             tr_dataset, tr_targets, _ = train_mnist.build_subset(
-                tr_imgs, tr_lbls, tr_rows, tr_cols, s_train_limit, s_seed
+                tr_imgs, tr_lbls, tr_rows, tr_cols, s_train_limit
             )
             te_dataset, _, te_raw = train_mnist.build_subset(
-                te_imgs, te_lbls, te_rows, te_cols, s_test_limit, s_seed + 1
+                te_imgs, te_lbls, te_rows, te_cols, s_test_limit
             )
 
             # Build or reuse network

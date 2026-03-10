@@ -48,3 +48,34 @@ class FullyConnectedLayer:
         for input_index in range(self.input_size):
             for output_index in range(self.output_size):
                 self.weights[input_index][output_index] -= learning_rate * self.weight_gradient[input_index][output_index]
+
+    # --- Mini-batch gradient accumulation ---
+
+    def zero_grad(self) -> None:
+        """Reset accumulated gradients to zero. Call before each mini-batch."""
+        self._acc_weight_gradient = [[0.0] * self.output_size for _ in range(self.input_size)]
+        self._acc_bias_gradient = [0.0] * self.output_size
+        self._acc_count = 0
+
+    def accumulate_grad(self) -> None:
+        """Add the current backward() gradients into the accumulators."""
+        if not hasattr(self, "_acc_weight_gradient"):
+            self.zero_grad()
+        for i in range(self.input_size):
+            for j in range(self.output_size):
+                self._acc_weight_gradient[i][j] += self.weight_gradient[i][j]
+        for j in range(self.output_size):
+            self._acc_bias_gradient[j] += self.bias_gradient[j]
+        self._acc_count += 1
+
+    def update_accumulated(self, learning_rate) -> None:
+        """Apply averaged accumulated gradients and reset accumulators."""
+        if not hasattr(self, "_acc_weight_gradient") or self._acc_count == 0:
+            return
+        n = self._acc_count
+        for bias_index in range(self.output_size):
+            self.biases[bias_index] -= learning_rate * self._acc_bias_gradient[bias_index] / n
+        for i in range(self.input_size):
+            for j in range(self.output_size):
+                self.weights[i][j] -= learning_rate * self._acc_weight_gradient[i][j] / n
+        self.zero_grad()

@@ -18,10 +18,13 @@ class TrainStartRequest(BaseModel):
     lr_decay: float = Field(default=1.0, gt=0)
     train_limit: int = Field(default=1000, ge=0)
     test_limit: int = Field(default=200, ge=0)
-    seed: int = 42
     save_base_path: str = "checkpoints/mnist_cnn"
     checkpoint_every: int = Field(default=0, ge=0)
     early_stop_patience: int = Field(default=0, ge=0)
+    lr_reduce_patience: int = Field(default=0, ge=0)
+    lr_reduce_factor: float = Field(default=0.5, gt=0, lt=1)
+    batch_size: int = Field(default=1, ge=1)
+    shuffle: bool = True
     resume_from_disk: bool = False
 
 
@@ -52,7 +55,6 @@ class EvaluateRequest(BaseModel):
     model_base_path: str = "checkpoints/mnist_cnn"
     backend_choice: BackendChoice = "auto"
     test_limit: int = Field(default=500, ge=0)
-    seed: int = 123
     force_reload: bool = False
 
 
@@ -94,6 +96,32 @@ class PredictResponse(BaseModel):
 
 class CheckpointsResponse(BaseModel):
     items: list[str]
+
+
+class NetworkInfoRequest(BaseModel):
+    model_base_path: str = "checkpoints/mnist_cnn"
+    backend_choice: BackendChoice = "auto"
+    force_reload: bool = False
+
+
+class NetworkLayerInfo(BaseModel):
+    type: str
+    nb_filters: int | None = None
+    filter_size: int | None = None
+    input_depth: int | None = None
+    input_size: int | None = None
+    output_size: int | None = None
+    pool_size: int | None = None
+    stride: int | None = None
+    pooling_mode: str | None = None
+    # filters shape: [nb_filters * input_depth] x [filter_size x filter_size]
+    # each element is a 2D array normalized to [0, 1]
+    filters: list[list[list[float]]] | None = None
+
+
+class NetworkInfoResponse(BaseModel):
+    backend: str
+    layers: list[NetworkLayerInfo]
 
 
 class EventEnvelope(BaseModel):

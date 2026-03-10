@@ -122,9 +122,18 @@ def normalize_limit(limit, name):
     return value
 
 
-def build_subset(images, labels, rows, cols, limit, seed):
+def build_subset(images, labels, rows, cols, limit):
+    """Return a shuffled tensor dataset from the raw MNIST arrays.
+
+    When ``limit`` is not None the returned pool is capped at ``limit`` samples.
+    The shuffle happens here so every call to ``build_subset`` produces a
+    different ordering; callers that want per-epoch re-sampling should call
+    ``build_subset`` again each epoch (or pass the full pool to ``nn.train``
+    with ``epoch_limit`` so the network handles re-sampling internally).
+    """
     indices = list(range(len(labels)))
-    random.Random(seed).shuffle(indices)
+    random.shuffle(indices)
+    # Keep the full shuffled pool up to limit; nn.train slices per epoch
     if limit is not None:
         indices = indices[:limit]
 
@@ -139,6 +148,40 @@ def build_subset(images, labels, rows, cols, limit, seed):
     return dataset, targets, raw_labels
 
 
+def compute_fc_input_size(input_shape, conv_pool_specs):
+    """Trace spatial dimensions through conv/pool layers to derive the FC input size.
+
+    Args:
+        input_shape: (depth, height, width) of the raw input, e.g. (1, 28, 28).
+        conv_pool_specs: list of dicts, each with a "type" key:
+            {"type": "conv", "filter_size": int}  — valid conv, no padding
+            {"type": "pool", "stride": int}        — floor-division pooling
+
+    Returns:
+        int — flattened size (depth * height * width) after all listed layers.
+
+    Raises:
+        ValueError if any spatial dimension drops to 0 or below.
+    """
+    d, h, w = input_shape
+    for spec in conv_pool_specs:
+        if spec["type"] == "conv":
+            f = spec["filter_size"]
+            d = spec["nb_filters"]
+            h = h - f + 1
+            w = w - f + 1
+        elif spec["type"] == "pool":
+            s = spec["stride"]
+            h = h // s
+            w = w // s
+        if h <= 0 or w <= 0:
+            raise ValueError(
+                f"Spatial dimensions collapsed to ({h}, {w}) after spec {spec}. "
+                "Reduce filter sizes or pooling strides."
+            )
+    return d * h * w
+
+
 def build_network(backend):
     ConvolutionalLayer = backend["ConvolutionalLayer"]
     PoolingLayer = backend["PoolingLayer"]
@@ -148,17 +191,31 @@ def build_network(backend):
     NeuralNetwork = backend["NeuralNetwork"]
     ProblemType = backend["ProblemType"]
 
+    # Describe only the conv/pool stack — no manual size arithmetic needed.
+    # compute_fc_input_size() derives the flattened size automatically.
+    conv_pool_specs = [
+        {"type": "conv", "nb_filters": 8,  "filter_size": 3},   # (1,28,28)  -> (8,26,26)
+        {"type": "pool", "stride": 2},                           # (8,26,26)  -> (8,13,13)
+        {"type": "conv", "nb_filters": 32, "filter_size": 3},   # (8,13,13)  -> (32,11,11)
+        {"type": "conv", "nb_filters": 32, "filter_size": 3},   # (32,11,11) -> (32,9,9)
+        {"type": "pool", "stride": 2},                           # (32,9,9)   -> (32,4,4)
+    ]
+
+    fc_input_size = compute_fc_input_size((1, 28, 28), conv_pool_specs)  # -> 512
+
     layers = [
-        ConvolutionalLayer(nb_filters=8, filter_size=3, input_depth=1),   # -> 8x26x26
-        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),  # -> 8x13x13
+        ConvolutionalLayer(nb_filters=8,  filter_size=3, input_depth=1),
+        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
-        ConvolutionalLayer(nb_filters=16, filter_size=3, input_depth=8),  # -> 16x11x11
-        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),  # -> 16x5x5
-
-        FlattenLayer(),  # or FlatterLayer() depending on your file
-        FullyConnectedLayer(input_size=16 * 5 * 5, output_size=64),       # 400 -> 64
+        ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=8),
         ReLULayer(),
-        FullyConnectedLayer(input_size=64, output_size=10),
+        ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=32),
+        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+
+        FlattenLayer(),
+        FullyConnectedLayer(input_size=fc_input_size, output_size=128),
+        ReLULayer(),
+        FullyConnectedLayer(input_size=128, output_size=10),
     ]
 
     return NeuralNetwork(layers=layers, problem_type=ProblemType.MULTI_CLASS)
@@ -205,7 +262,6 @@ def train_mnist(
     train_limit,
     test_limit,
     data_dir=REPO_ROOT / "data" / "mnist",
-    seed=42,
     use_numba=False,
     on_step=None,
 ):
@@ -239,10 +295,10 @@ def train_mnist(
         raise ValueError("This script expects MNIST images to be 28x28.")
 
     train_dataset, train_targets, _ = build_subset(
-        train_images, train_labels, train_rows, train_cols, train_limit, seed
+        train_images, train_labels, train_rows, train_cols, train_limit
     )
     test_dataset, _, test_raw_labels = build_subset(
-        test_images, test_labels, test_rows, test_cols, test_limit, seed + 1
+        test_images, test_labels, test_rows, test_cols, test_limit
     )
 
     print(

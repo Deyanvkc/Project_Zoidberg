@@ -149,3 +149,12 @@ class PoolingLayer:
 
     def update(self, learning_rate):
         pass
+
+    def zero_grad(self) -> None:
+        pass
+
+    def accumulate_grad(self) -> None:
+        pass
+
+    def update_accumulated(self, learning_rate) -> None:
+        pass

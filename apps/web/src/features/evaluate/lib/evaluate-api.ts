@@ -2,16 +2,15 @@ import { apiFetch } from "@/shared/lib/http";
 import type { EvaluateResponse } from "@/shared/lib/types";
 
 export interface EvaluatePayload {
-  model_base_path: string;
-  backend_choice: "auto" | "python" | "numba";
-  test_limit: number;
-  seed: number;
-  force_reload: boolean;
+    model_base_path: string;
+    backend_choice: "auto" | "python" | "numba";
+    test_limit: number;
+    force_reload: boolean;
 }
 
 export function evaluateModel(payload: EvaluatePayload) {
-  return apiFetch<EvaluateResponse>("/api/evaluate", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+    return apiFetch<EvaluateResponse>("/api/evaluate", {
+        method: "POST",
+        body: JSON.stringify(payload),
+    });
 }

@@ -1,4 +1,4 @@
-from numba import cuda
+from numba import cuda, float32
 
 
 @cuda.jit
@@ -11,7 +11,7 @@ def conv_forward_kernel(filters, input_data, biases, feature_map):
         and row < feature_map.shape[1]
         and col < feature_map.shape[2]
     ):
-        dot_sum = 0.0
+        dot_sum = float32(0.0)
         for layer_index in range(input_data.shape[0]):
             for h_row in range(filters.shape[2]):
                 for f_col in range(filters.shape[3]):
@@ -59,7 +59,7 @@ def conv_filter_gradient_kernel(output_gradient, input_data, filter_gradients):
         index //= channel_count
         filter_index = index
 
-        sum_dot = 0.0
+        sum_dot = float32(0.0)
         for out_row in range(output_gradient.shape[1]):
             for out_col in range(output_gradient.shape[2]):
                 sum_dot += (
@@ -144,7 +144,7 @@ def vector_update_kernel(values, gradients, learning_rate):
 def fc_forward_kernel(weights, biases, input_data, output_data):
     output_index = cuda.grid(1)
     if output_index < output_data.size:
-        sum_dot = 0.0
+        sum_dot = float32(0.0)
         for input_index in range(input_data.size):
             sum_dot += input_data[input_index] * weights[input_index, output_index]
         output_data[output_index] = sum_dot + biases[output_index]
@@ -165,7 +165,7 @@ def fc_input_gradient_kernel(weights, output_gradient, input_gradient):
     input_index = cuda.grid(1)
 
     if input_index < input_gradient.size:
-        sum_dot = 0.0
+        sum_dot = float32(0.0)
         for output_index in range(output_gradient.size):
             sum_dot += weights[input_index, output_index] * output_gradient[output_index]
         input_gradient[input_index] = sum_dot
@@ -186,17 +186,17 @@ def relu_forward_kernel(input_data, activated_input):
     index = cuda.grid(1)
     if index < input_data.size:
         value = input_data[index]
-        activated_input[index] = value if value > 0.0 else 0.0
+        activated_input[index] = value if value > float32(0.0) else float32(0.0)
 
 
 @cuda.jit
 def relu_backward_kernel(input_data, output_gradient, input_gradient):
     index = cuda.grid(1)
     if index < output_gradient.size:
-        if input_data[index] > 0.0:
+        if input_data[index] > float32(0.0):
             input_gradient[index] = output_gradient[index]
         else:
-            input_gradient[index] = 0.0
+            input_gradient[index] = float32(0.0)
 
 
 @cuda.jit
@@ -275,7 +275,7 @@ def avg_pool_forward_kernel(input_data, pooling_feature_maps, pool_size, stride)
         start_y = stride * v_index
         start_x = stride * h_index
 
-        sum_value = 0.0
+        sum_value = float32(0.0)
         for y in range(pool_size):
             for x in range(pool_size):
                 sum_value += input_data[feature_map_index, start_y + y, start_x + x]

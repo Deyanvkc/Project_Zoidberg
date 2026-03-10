@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -67,16 +68,26 @@ class TrainingManager:
             "lr_decay": 1.0,
             "train_limit": None,
             "test_limit": None,
-            "seed": 42,
             "save_path": "",
             "checkpoint_every": 0,
             "early_stop_patience": 0,
+            "lr_reduce_patience": 0,
+            "lr_reduce_factor": 0.5,
+            "batch_size": 1,
+            "shuffle": True,
             "best_epoch_loss": float("inf"),
             "patience_counter": 0,
             "current_epoch": 0,
             "current_step": 0,
             "current_loss": None,
             "progress_pct": 0,
+            "step_losses": [],
+            "step_accuracies": [],
+            "current_step_losses": [],
+            "current_step_accuracies": [],
+            "current_speed": None,
+            "step_speeds": [],
+            "current_step_speeds": [],
         }
 
     def _build_training_meta_locked(self) -> dict[str, Any]:
@@ -86,6 +97,8 @@ class TrainingManager:
             "total_epochs": self._session["total_epochs"],
             "epoch_losses": self._session["epoch_losses"],
             "epoch_accuracies": self._session["epoch_accuracies"],
+            "step_losses": self._session["step_losses"],
+            "step_accuracies": self._session["step_accuracies"],
             "log_lines": self._session["log_lines"][-200:],
             "best_epoch_loss": self._session["best_epoch_loss"],
             "patience_counter": self._session["patience_counter"],
@@ -94,10 +107,13 @@ class TrainingManager:
             "lr_decay": self._session["lr_decay"],
             "train_limit": self._session["train_limit"],
             "test_limit": self._session["test_limit"],
-            "seed": self._session["seed"],
             "save_path": self._session["save_path"],
             "checkpoint_every": self._session["checkpoint_every"],
             "early_stop_patience": self._session["early_stop_patience"],
+            "lr_reduce_patience": self._session.get("lr_reduce_patience", 0),
+            "lr_reduce_factor": self._session.get("lr_reduce_factor", 0.5),
+            "batch_size": self._session.get("batch_size", 1),
+            "shuffle": self._session.get("shuffle", True),
         }
 
     def _restore_session_from_meta_locked(self, meta: dict[str, Any]) -> None:
@@ -106,6 +122,10 @@ class TrainingManager:
         self._session["total_epochs"] = meta.get("total_epochs", 0)
         self._session["epoch_losses"] = meta.get("epoch_losses", [])
         self._session["epoch_accuracies"] = meta.get("epoch_accuracies", [])
+        self._session["step_losses"] = meta.get("step_losses", [])
+        self._session["step_accuracies"] = meta.get("step_accuracies", [])
+        self._session["current_step_losses"] = []
+        self._session["current_step_accuracies"] = []
         self._session["log_lines"] = meta.get("log_lines", [])
         self._session["best_epoch_loss"] = meta.get("best_epoch_loss", float("inf"))
         self._session["patience_counter"] = meta.get("patience_counter", 0)
@@ -114,10 +134,16 @@ class TrainingManager:
         self._session["lr_decay"] = meta.get("lr_decay", 1.0)
         self._session["train_limit"] = meta.get("train_limit")
         self._session["test_limit"] = meta.get("test_limit")
-        self._session["seed"] = meta.get("seed", 42)
         self._session["save_path"] = meta.get("save_path", "")
         self._session["checkpoint_every"] = meta.get("checkpoint_every", 0)
         self._session["early_stop_patience"] = meta.get("early_stop_patience", 0)
+        self._session["lr_reduce_patience"] = meta.get("lr_reduce_patience", 0)
+        self._session["lr_reduce_factor"] = meta.get("lr_reduce_factor", 0.5)
+        self._session["batch_size"] = meta.get("batch_size", 1)
+        self._session["shuffle"] = meta.get("shuffle", True)
+        self._session["current_speed"] = None
+        self._session["step_speeds"] = []
+        self._session["current_step_speeds"] = []
         self._session["is_paused"] = True
 
     def _state_snapshot_locked(self) -> dict[str, Any]:
@@ -135,6 +161,13 @@ class TrainingManager:
             "current_loss": self._session["current_loss"],
             "epoch_losses": list(self._session["epoch_losses"]),
             "epoch_accuracies": list(self._session["epoch_accuracies"]),
+            "step_losses": list(self._session["step_losses"]),
+            "step_accuracies": list(self._session["step_accuracies"]),
+            "current_step_losses": list(self._session["current_step_losses"]),
+            "current_step_accuracies": list(self._session["current_step_accuracies"]),
+            "current_speed": self._session.get("current_speed"),
+            "step_speeds": list(self._session.get("step_speeds", [])),
+            "current_step_speeds": list(self._session.get("current_step_speeds", [])),
             "logs": list(self._session["log_lines"][-120:]),
         }
 
@@ -236,9 +269,12 @@ class TrainingManager:
             lr_decay = float(payload["lr_decay"])
             train_limit_val = None if int(payload["train_limit"]) == 0 else int(payload["train_limit"])
             test_limit_val = None if int(payload["test_limit"]) == 0 else int(payload["test_limit"])
-            seed = int(payload["seed"])
             checkpoint_every = int(payload["checkpoint_every"])
             early_stop_patience = int(payload["early_stop_patience"])
+            lr_reduce_patience = int(payload.get("lr_reduce_patience", 0))
+            lr_reduce_factor = float(payload.get("lr_reduce_factor", 0.5))
+            batch_size = int(payload.get("batch_size", 1))
+            shuffle = bool(payload.get("shuffle", True))
             save_path = str(payload["save_base_path"]).strip()
             backend = str(payload["backend"])
             resume_from_disk = bool(payload.get("resume_from_disk", False))
@@ -276,20 +312,26 @@ class TrainingManager:
                 self._session["lr_decay"] = lr_decay
                 self._session["train_limit"] = train_limit_val
                 self._session["test_limit"] = test_limit_val
-                self._session["seed"] = seed
                 self._session["save_path"] = save_path
                 self._session["checkpoint_every"] = checkpoint_every
                 self._session["early_stop_patience"] = early_stop_patience
+                self._session["lr_reduce_patience"] = lr_reduce_patience
+                self._session["lr_reduce_factor"] = lr_reduce_factor
+                self._session["batch_size"] = batch_size
+                self._session["shuffle"] = shuffle
 
             s_backend = self._session["backend_name"] or backend
             s_lr = self._session["learning_rate"]
             s_lr_decay = self._session["lr_decay"]
             s_train_limit = self._session["train_limit"]
             s_test_limit = self._session["test_limit"]
-            s_seed = self._session["seed"]
             s_save_path = self._session["save_path"]
             s_ckpt_every = self._session["checkpoint_every"]
             s_es_patience = self._session["early_stop_patience"]
+            s_lr_reduce_patience = self._session.get("lr_reduce_patience", 0)
+            s_lr_reduce_factor = self._session.get("lr_reduce_factor", 0.5)
+            s_batch_size = self._session.get("batch_size", 1)
+            s_shuffle = self._session.get("shuffle", True)
             total_epochs = self._session["total_epochs"]
 
             self._session["is_paused"] = False
@@ -318,7 +360,7 @@ class TrainingManager:
             self._append_log_locked(
                 f"[{action}] backend={s_backend} epochs={start_epoch}->{total_epochs} "
                 f"lr={s_lr} lr_decay={s_lr_decay} train_limit={s_train_limit} "
-                f"test_limit={s_test_limit} seed={s_seed} step={start_step}"
+                f"test_limit={s_test_limit} step={start_step}"
             )
 
             epoch_losses = self._session["epoch_losses"]
@@ -334,21 +376,117 @@ class TrainingManager:
         current_epoch_total_steps = 1
         step_log_interval = 1
         probe_interval_steps = 1
+        lr_plateau_counter = 0
+        current_lr = [s_lr]  # mutable box so on_epoch_end closure can update it
+        _last_step_time: list[float] = [0.0]  # mutable box for timing
+
+        def on_epoch_end(epoch: int, mean_loss: float, lr: float) -> float | None:
+            """Called by the network after every epoch.
+
+            Handles:
+            - mean epoch loss bookkeeping & SSE emission
+            - early stopping (s_es_patience)
+            - ReduceLROnPlateau (s_lr_reduce_patience / s_lr_reduce_factor)
+
+            Returns the new learning rate, or ``None`` to abort training.
+            """
+            nonlocal best_epoch_loss, patience_counter, lr_plateau_counter
+
+            acc = train_mnist.evaluate_accuracy(network, te_dataset, te_raw)
+
+            with self._lock:
+                self._session["last_step"] = 0
+                self._session["completed_epochs"] = epoch + 1
+                epoch_losses.append(float(mean_loss))
+                epoch_accuracies.append(float(acc))
+                self._append_log_locked(
+                    f"[epoch {epoch + 1}/{total_epochs}] mean_loss={mean_loss:.4f} "
+                    f"test_acc={acc * 100:.2f}%"
+                )
+
+            # --- Early stopping ---
+            if s_es_patience > 0:
+                if mean_loss < best_epoch_loss:
+                    best_epoch_loss = mean_loss
+                    patience_counter = 0
+                else:
+                    patience_counter += 1
+                    if patience_counter >= s_es_patience:
+                        with self._lock:
+                            self._append_log_locked(
+                                f"[early stop] no improvement for {patience_counter} epochs "
+                                f"(best={best_epoch_loss:.4f})."
+                            )
+                            self._session["best_epoch_loss"] = best_epoch_loss
+                            self._session["patience_counter"] = patience_counter
+                        self._emit("epoch_end", data={"epoch": epoch})
+                        return None  # signals the nn to abort
+
+            # --- ReduceLROnPlateau ---
+            new_lr = lr
+            if s_lr_reduce_patience > 0:
+                if mean_loss < best_epoch_loss:
+                    lr_plateau_counter = 0
+                else:
+                    lr_plateau_counter += 1
+                    if lr_plateau_counter >= s_lr_reduce_patience:
+                        new_lr = lr * s_lr_reduce_factor
+                        lr_plateau_counter = 0
+                        with self._lock:
+                            self._session["learning_rate"] = new_lr
+                            self._append_log_locked(
+                                f"[lr_reduce] plateau for {s_lr_reduce_patience} epochs "
+                                f"— lr {lr:.6f} → {new_lr:.6f}"
+                            )
+
+            # Update best loss *after* both checks so both share the same threshold
+            if mean_loss < best_epoch_loss:
+                best_epoch_loss = mean_loss
+
+            with self._lock:
+                self._session["best_epoch_loss"] = best_epoch_loss
+                self._session["patience_counter"] = patience_counter
+
+            current_lr[0] = new_lr
+
+            if s_save_path and s_ckpt_every > 0 and (epoch + 1) % s_ckpt_every == 0:
+                with self._lock:
+                    meta = self._build_training_meta_locked()
+                ckpt_path = f"{s_save_path}_ep{epoch + 1}"
+                save_training_state(network, ckpt_path, training_meta=meta)
+                with self._lock:
+                    self._append_log_locked(f"[checkpoint] saved {ckpt_path}.json")
+
+            self._emit("epoch_end", data={"epoch": epoch})
+            return new_lr
         probe_dataset: list[Any] = []
         probe_labels: list[int] = []
         network = None
 
         def on_step(epoch: int, step: int, total_steps: int, loss: float) -> bool:
             nonlocal running_loss_sum
+            now = time.monotonic()
+            elapsed = now - _last_step_time[0] if _last_step_time[0] > 0 else 0.0
+            speed = round(1.0 / elapsed, 2) if elapsed > 0 else None
+            _last_step_time[0] = now
+
             loss_history.append(float(loss))
             running_loss_sum += float(loss)
             with self._lock:
                 self._session["last_step"] = step + 1
+                if self._session["step_losses"]:
+                    self._session["step_losses"][-1].append(float(loss))
+                self._session["current_step_losses"].append(float(loss))
                 self._session["current_epoch"] = epoch + 1
                 self._session["current_step"] = step + 1
                 self._session["current_loss"] = float(loss)
                 self._running_global_steps += 1
                 self._update_progress_locked()
+                if speed is not None:
+                    self._session["current_speed"] = speed
+                    if self._session.get("step_speeds") and self._session["step_speeds"]:
+                        self._session["step_speeds"][-1].append(speed)
+                    self._session["current_step_speeds"].append(speed)
 
                 stop_flag = self._stop_flag.is_set() if self._stop_flag is not None else False
                 pause_flag = self._pause_flag.is_set() if self._pause_flag is not None else False
@@ -374,6 +512,10 @@ class TrainingManager:
                 )
                 if should_probe:
                     probe_acc = train_mnist.evaluate_accuracy(network, probe_dataset, probe_labels)
+                    with self._lock:
+                        if self._session["step_accuracies"]:
+                            self._session["step_accuracies"][-1].append(float(probe_acc))
+                        self._session["current_step_accuracies"].append(float(probe_acc))
 
                 log_line = (
                     f"[epoch {epoch + 1}/{total_epochs} step {steps_in_epoch}/{current_epoch_total_steps}] "
@@ -433,10 +575,10 @@ class TrainingManager:
             te_lbls = train_mnist.read_idx_labels(te_labels_path)
 
             tr_dataset, tr_targets, _ = train_mnist.build_subset(
-                tr_imgs, tr_lbls, tr_rows, tr_cols, s_train_limit, s_seed
+                tr_imgs, tr_lbls, tr_rows, tr_cols, None  # full pool; epoch_limit slices per epoch
             )
             te_dataset, _, te_raw = train_mnist.build_subset(
-                te_imgs, te_lbls, te_rows, te_cols, s_test_limit, s_seed + 1
+                te_imgs, te_lbls, te_rows, te_cols, s_test_limit
             )
             probe_count = min(len(te_dataset), PROBE_MAX_SAMPLES)
             probe_dataset = te_dataset[:probe_count]
@@ -453,7 +595,9 @@ class TrainingManager:
                 ):
                     break
 
-                effective_lr = s_lr * (s_lr_decay ** ep)
+                # Apply exponential lr_decay schedule on top of whatever
+                # ReduceLROnPlateau has set so far.
+                effective_lr = current_lr[0] * (s_lr_decay ** ep_offset)
                 first_step = start_step if ep_offset == 0 else 0
 
                 with self._lock:
@@ -463,12 +607,22 @@ class TrainingManager:
                     )
                     self._session["current_epoch"] = ep + 1
                     self._session["current_step"] = first_step
+                    self._session["step_losses"].append([])
+                    self._session["step_accuracies"].append([])
+                    self._session["step_speeds"].append([])
+                    self._session["current_step_losses"] = []
+                    self._session["current_step_accuracies"] = []
+                    self._session["current_step_speeds"] = []
                 self._emit("epoch_start", data={"epoch": ep})
 
                 loss_history.clear()
                 running_loss_sum = 0.0
+                _last_step_time[0] = 0.0
                 current_first_step = first_step
-                current_epoch_total_steps = max(len(tr_dataset) - first_step, 1)
+                epoch_size = (
+                    min(s_train_limit, len(tr_dataset)) if s_train_limit is not None else len(tr_dataset)
+                )
+                current_epoch_total_steps = max(epoch_size - first_step, 1)
                 step_log_interval = max(1, current_epoch_total_steps // 8)
                 probe_interval_steps = max(1, current_epoch_total_steps // 4)
                 network.train(
@@ -477,55 +631,13 @@ class TrainingManager:
                     epochs=1,
                     learning_rate=effective_lr,
                     on_step=on_step,
+                    on_epoch_end=on_epoch_end,
                     start_epoch=ep,
                     start_step=first_step,
+                    batch_size=s_batch_size,
+                    shuffle=s_shuffle,
+                    epoch_limit=s_train_limit,
                 )
-
-                if (self._stop_flag and self._stop_flag.is_set()) or (
-                    self._pause_flag and self._pause_flag.is_set()
-                ):
-                    break
-
-                mean_loss = sum(loss_history) / len(loss_history) if loss_history else float("nan")
-                acc = train_mnist.evaluate_accuracy(network, te_dataset, te_raw)
-
-                with self._lock:
-                    self._session["last_step"] = 0
-                    self._session["completed_epochs"] = ep + 1
-                    epoch_losses.append(float(mean_loss))
-                    epoch_accuracies.append(float(acc))
-                    self._append_log_locked(
-                        f"[epoch {ep + 1}/{total_epochs}] mean_loss={mean_loss:.4f} "
-                        f"test_acc={acc * 100:.2f}%"
-                    )
-
-                    if s_es_patience > 0:
-                        if mean_loss < best_epoch_loss:
-                            best_epoch_loss = mean_loss
-                            patience_counter = 0
-                        else:
-                            patience_counter += 1
-                            if patience_counter >= s_es_patience:
-                                self._append_log_locked(
-                                    f"[early stop] no improvement for {patience_counter} epochs."
-                                )
-                                self._session["best_epoch_loss"] = best_epoch_loss
-                                self._session["patience_counter"] = patience_counter
-                                self._emit("epoch_end", data={"epoch": ep})
-                                break
-
-                    self._session["best_epoch_loss"] = best_epoch_loss
-                    self._session["patience_counter"] = patience_counter
-
-                if s_save_path and s_ckpt_every > 0 and (ep + 1) % s_ckpt_every == 0:
-                    with self._lock:
-                        meta = self._build_training_meta_locked()
-                    ckpt_path = f"{s_save_path}_ep{ep + 1}"
-                    save_training_state(network, ckpt_path, training_meta=meta)
-                    with self._lock:
-                        self._append_log_locked(f"[checkpoint] saved {ckpt_path}.json")
-
-                self._emit("epoch_end", data={"epoch": ep})
 
             with self._lock:
                 self._network = network

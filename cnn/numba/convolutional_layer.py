@@ -199,3 +199,35 @@ class ConvolutionalLayer:
             self.nb_channel,
         )
         self.filters = d_filters.copy_to_host()
+
+    # --- Mini-batch gradient accumulation ---
+
+    def zero_grad(self) -> None:
+        """Reset accumulated gradients to zero. Call before each mini-batch."""
+        import numpy as np
+        self._acc_filter_gradients = np.zeros(
+            (self.nb_filters, self.input_depth, self.filter_size, self.filter_size),
+            dtype=np.float32,
+        )
+        self._acc_bias_gradient = np.zeros((self.nb_filters,), dtype=np.float32)
+        self._acc_count = 0
+
+    def accumulate_grad(self) -> None:
+        """Add the current backward() gradients into the accumulators."""
+        if not hasattr(self, "_acc_filter_gradients"):
+            self.zero_grad()
+        self._acc_filter_gradients += self.filter_gradients
+        self._acc_bias_gradient += self.bias_gradient
+        self._acc_count += 1
+
+    def update_accumulated(self, learning_rate) -> None:
+        """Apply averaged accumulated gradients then reset."""
+        if not hasattr(self, "_acc_filter_gradients") or self._acc_count == 0:
+            return
+        n = self._acc_count
+        saved_fg, saved_bg = self.filter_gradients, self.bias_gradient
+        self.filter_gradients = self._acc_filter_gradients / n
+        self.bias_gradient = self._acc_bias_gradient / n
+        self.update(learning_rate)
+        self.filter_gradients, self.bias_gradient = saved_fg, saved_bg
+        self.zero_grad()

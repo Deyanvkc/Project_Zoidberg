@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Pause, Play, Save, SquareTerminal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, HelpCircle, Pause, Play, Save, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/shared/ui/button";
@@ -8,7 +8,6 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Progress } from "@/shared/ui/progress";
 import { Select } from "@/shared/ui/select";
-import { Textarea } from "@/shared/ui/textarea";
 import { Badge } from "@/shared/ui/badge";
 import type { TrainEvent, TrainState } from "@/shared/lib/types";
 
@@ -36,6 +35,13 @@ const emptyState: TrainState = {
     current_loss: null,
     epoch_losses: [],
     epoch_accuracies: [],
+    step_losses: [],
+    step_accuracies: [],
+    current_step_losses: [],
+    current_step_accuracies: [],
+    current_speed: null,
+    step_speeds: [],
+    current_step_speeds: [],
     logs: [],
 };
 
@@ -53,9 +59,12 @@ const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     lr_decay: 1,
     train_limit: 1000,
     test_limit: 200,
-    seed: 42,
     checkpoint_every: 0,
     early_stop_patience: 0,
+    lr_reduce_patience: 0,
+    lr_reduce_factor: 0.5,
+    batch_size: 1,
+    shuffle: true,
     resume_from_disk: false,
 };
 
@@ -164,7 +173,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             </CardHeader>
             <CardContent className="space-y-6">
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <Field label="Backend">
+                    <Field label="Backend" hint="Python runs on the CPU using pure Python/NumPy — safe and portable. Numba compiles the inner loops to CUDA GPU kernels for a large speed-up, but requires a compatible NVIDIA GPU and the numba package.">
                         <Select
                             value={form.backend}
                             options={[
@@ -174,7 +183,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numba" }))}
                         />
                     </Field>
-                    <Field label="Epochs">
+                    <Field label="Epochs" hint="Number of full passes over the training pool. More epochs give the network more time to converge, but too many can cause over-fitting. Watch the test accuracy curve — stop when it plateaus or starts to drop.">
                         <Input
                             type="number"
                             min={1}
@@ -182,7 +191,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, epochs: Number(event.target.value) || 1 }))}
                         />
                     </Field>
-                    <Field label="Learning rate">
+                    <Field label="Learning rate" hint="Step size applied to each weight update. Too high → loss diverges or oscillates. Too low → training is slow or gets stuck. Typical starting values: 0.01 for SGD, 0.001 with mini-batches.">
                         <Input
                             type="number"
                             step="0.0001"
@@ -190,7 +199,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, learning_rate: Number(event.target.value) || 0.01 }))}
                         />
                     </Field>
-                    <Field label="LR decay">
+                    <Field label="LR decay" hint="Exponential decay multiplier applied per epoch: lr = lr₀ × decay^epoch. 1.0 = no decay. Values like 0.95–0.99 gradually shrink the learning rate so the network settles into a minimum instead of overshooting it.">
                         <Input
                             type="number"
                             step="0.01"
@@ -198,7 +207,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, lr_decay: Number(event.target.value) || 1 }))}
                         />
                     </Field>
-                    <Field label="Train samples (0=all)">
+                    <Field label="Train samples (0=all)" hint="How many samples to draw from the 60 000-sample MNIST training set each epoch. 0 uses all 60 000. A smaller number speeds up iteration but reduces what the network sees per epoch — useful for quick experiments.">
                         <Input
                             type="number"
                             min={0}
@@ -206,7 +215,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, train_limit: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="Test samples (0=all)">
+                    <Field label="Test samples (0=all)" hint="Number of samples from the 10 000-sample MNIST test set used to compute accuracy after each epoch. 0 uses all 10 000. A smaller value makes epoch-end evaluation faster; 500–1000 is a good trade-off.">
                         <Input
                             type="number"
                             min={0}
@@ -214,14 +223,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, test_limit: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="Seed">
-                        <Input
-                            type="number"
-                            value={form.seed}
-                            onChange={(event) => setForm((prev) => ({ ...prev, seed: Number(event.target.value) || 42 }))}
-                        />
-                    </Field>
-                    <Field label="Checkpoint every N epochs">
+                    <Field label="Checkpoint every N epochs" hint="Save a snapshot of the model weights every N completed epochs (e.g. 5 saves at epochs 5, 10, 15…). 0 disables periodic checkpoints. A final save always happens on stop or completion.">
                         <Input
                             type="number"
                             min={0}
@@ -229,12 +231,38 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, checkpoint_every: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="Early stop patience">
+                    <Field label="Early stop patience" hint="Stop training automatically if the mean epoch loss does not improve for this many consecutive epochs. 0 = disabled. Prevents wasted compute and over-fitting — values of 5–10 are common.">
                         <Input
                             type="number"
                             min={0}
                             value={form.early_stop_patience}
                             onChange={(event) => setForm((prev) => ({ ...prev, early_stop_patience: Number(event.target.value) || 0 }))}
+                        />
+                    </Field>
+                    <Field label="LR reduce patience (0=off)" hint="ReduceLROnPlateau: if the loss doesn't improve for this many epochs, multiply the learning rate by the reduce factor. Helps escape flat regions. 0 = disabled. Typical value: 3–5 epochs.">
+                        <Input
+                            type="number"
+                            min={0}
+                            value={form.lr_reduce_patience}
+                            onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_patience: Number(event.target.value) || 0 }))}
+                        />
+                    </Field>
+                    <Field label="LR reduce factor" hint="Multiplier applied to the learning rate when a plateau is detected (see LR reduce patience). E.g. 0.5 halves the learning rate. Must be between 0 and 1 — smaller values make a more aggressive reduction.">
+                        <Input
+                            type="number"
+                            step="0.05"
+                            min={0.01}
+                            max={0.99}
+                            value={form.lr_reduce_factor}
+                            onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_factor: Number(event.target.value) || 0.5 }))}
+                        />
+                    </Field>
+                    <Field label="Batch size (1=SGD)" hint="Number of samples whose gradients are accumulated before a weight update. 1 = pure SGD (noisy but fast to update). Larger batches give smoother gradient estimates and can speed up training, but need a higher learning rate to compensate.">
+                        <Input
+                            type="number"
+                            min={1}
+                            value={form.batch_size}
+                            onChange={(event) => setForm((prev) => ({ ...prev, batch_size: Math.max(1, Number(event.target.value) || 1) }))}
                         />
                     </Field>
                 </div>
@@ -262,6 +290,14 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                         <SquareTerminal className="h-4 w-4" />
                         Stop and Save
                     </Button>
+                    <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                        <input
+                            type="checkbox"
+                            checked={form.shuffle}
+                            onChange={(event) => setForm((prev) => ({ ...prev, shuffle: event.target.checked }))}
+                        />
+                        Shuffle each epoch
+                    </label>
                     <label className="ml-auto inline-flex items-center gap-2 text-sm text-muted-foreground">
                         <input
                             type="checkbox"
@@ -278,14 +314,25 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                         <span className="text-sm text-muted-foreground">{state.message}</span>
                     </div>
                     <Progress value={state.progress_pct} />
-                    <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
+                    <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-4">
                         <p>Epoch: {state.current_epoch}/{state.total_epochs || "-"}</p>
                         <p>Step: {state.current_step || 0}</p>
                         <p>Loss: {state.current_loss?.toFixed(4) ?? "-"}</p>
+                        <p>Speed: {state.current_speed != null ? `${state.current_speed.toFixed(1)} s/s` : "-"}</p>
                     </div>
                 </div>
 
-                <TrainingCurvesChart epochLosses={state.epoch_losses} epochAccuracies={state.epoch_accuracies} />
+                <TrainingCurvesChart
+                    epochLosses={state.epoch_losses}
+                    epochAccuracies={state.epoch_accuracies}
+                    stepLosses={state.step_losses}
+                    stepAccuracies={state.step_accuracies}
+                    currentStepLosses={state.current_step_losses}
+                    currentStepAccuracies={state.current_step_accuracies}
+                    stepSpeeds={state.step_speeds}
+                    currentStepSpeeds={state.current_step_speeds}
+                    currentSpeed={state.current_speed}
+                />
 
                 <div className="grid gap-4 lg:grid-cols-2">
                     <MetricList title="Epoch Losses" items={state.epoch_losses.map((value) => value.toFixed(4))} />
@@ -295,10 +342,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                     />
                 </div>
 
-                <div className="grid gap-2">
-                    <Label>Live Logs</Label>
-                    <Textarea readOnly value={state.logs.join("\n")} className="min-h-64 font-mono text-xs" />
-                </div>
+                <LiveLogs logs={state.logs} />
 
                 {error ? (
                     <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">
@@ -315,21 +359,111 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Hint({ text }: { text: string }) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!open) return;
+        const handler = (e: MouseEvent) => {
+            if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+        };
+        document.addEventListener("mousedown", handler);
+        return () => document.removeEventListener("mousedown", handler);
+    }, [open]);
+
+    return (
+        <div ref={ref} className="relative inline-flex">
+            <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
+                aria-label="Show help"
+            >
+                <HelpCircle className="h-3.5 w-3.5" />
+            </button>
+            {open && (
+                <div className="absolute bottom-full left-1/2 z-50 mb-2 w-64 -translate-x-1/2 rounded-md border border-border bg-card px-3 py-2 text-xs text-card-foreground shadow-md">
+                    {text}
+                    <div className="absolute left-1/2 top-full h-0 w-0 -translate-x-1/2 border-x-4 border-t-4 border-x-transparent border-t-border" />
+                </div>
+            )}
+        </div>
+    );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
     return (
         <div className="grid gap-1.5">
-            <Label>{label}</Label>
+            <div className="flex items-center gap-1">
+                <Label>{label}</Label>
+                {hint && <Hint text={hint} />}
+            </div>
             {children}
         </div>
     );
 }
 
 function MetricList({ title, items }: { title: string; items: string[] }) {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const stickToBottom = useRef(true);
+
+    const handleScroll = () => {
+        const el = containerRef.current;
+        if (!el) return;
+        stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+    };
+
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el || !stickToBottom.current) return;
+        el.scrollTop = el.scrollHeight;
+    }, [items]);
+
     return (
         <div className="rounded-md border border-border p-3">
             <h4 className="mb-2 text-sm font-medium">{title}</h4>
-            <div className="max-h-32 space-y-1 overflow-auto pr-1 font-mono text-xs text-muted-foreground">
+            <div
+                ref={containerRef}
+                onScroll={handleScroll}
+                className="max-h-32 space-y-1 overflow-auto pr-1 font-mono text-xs text-muted-foreground"
+            >
                 {items.length === 0 ? <p>No data yet.</p> : items.map((item, index) => <p key={`${title}-${index}`}>#{index + 1} {item}</p>)}
+            </div>
+        </div>
+    );
+}
+
+function LiveLogs({ logs }: { logs: string[] }) {
+    const containerRef = useRef<HTMLDivElement>(null);
+    // Track whether the user is scrolled to the bottom
+    const stickToBottom = useRef(true);
+
+    const handleScroll = () => {
+        const el = containerRef.current;
+        if (!el) return;
+        const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+        stickToBottom.current = atBottom;
+    };
+
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el || !stickToBottom.current) return;
+        el.scrollTop = el.scrollHeight;
+    }, [logs]);
+
+    return (
+        <div className="grid gap-2">
+            <Label>Live Logs</Label>
+            <div
+                ref={containerRef}
+                onScroll={handleScroll}
+                className="min-h-64 max-h-64 overflow-y-auto rounded-md border border-input bg-background px-3 py-2 font-mono text-xs text-muted-foreground whitespace-pre-wrap"
+            >
+                {logs.length === 0
+                    ? <span className="text-muted-foreground/50">No logs yet.</span>
+                    : logs.map((line, i) => <div key={i}>{line}</div>)
+                }
             </div>
         </div>
     );

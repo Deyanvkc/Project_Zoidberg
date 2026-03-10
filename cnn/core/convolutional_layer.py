@@ -90,4 +90,43 @@ class ConvolutionalLayer:
                 for row_index in range(self.filter_size):
                     for column_index in range(self.filter_size):
                         self.filters[filter_index][layer_index][row_index][column_index] -= learning_rate * self.filter_gradients[filter_index][layer_index][row_index][column_index]
+
+    # --- Mini-batch gradient accumulation ---
+
+    def zero_grad(self) -> None:
+        """Reset accumulated gradients to zero. Call before each mini-batch."""
+        self._acc_filter_gradients = [
+            [[[0.0] * self.filter_size for _ in range(self.filter_size)]
+             for __ in range(self.input_depth)]
+            for ___ in range(self.nb_filters)
+        ]
+        self._acc_bias_gradient = [0.0] * self.nb_filters
+        self._acc_count = 0
+
+    def accumulate_grad(self) -> None:
+        """Add the current backward() gradients into the accumulators."""
+        if not hasattr(self, "_acc_filter_gradients"):
+            self.zero_grad()
+        for f in range(self.nb_filters):
+            self._acc_bias_gradient[f] += self.bias_gradient[f]
+        for f in range(self.nb_filters):
+            for d in range(self.nb_channel):
+                for r in range(self.filter_size):
+                    for c in range(self.filter_size):
+                        self._acc_filter_gradients[f][d][r][c] += self.filter_gradients[f][d][r][c]
+        self._acc_count += 1
+
+    def update_accumulated(self, learning_rate) -> None:
+        """Apply averaged accumulated gradients and reset accumulators."""
+        if not hasattr(self, "_acc_filter_gradients") or self._acc_count == 0:
+            return
+        n = self._acc_count
+        for f in range(self.nb_filters):
+            self.biases[f] -= learning_rate * self._acc_bias_gradient[f] / n
+        for f in range(self.nb_filters):
+            for d in range(self.nb_channel):
+                for r in range(self.filter_size):
+                    for c in range(self.filter_size):
+                        self.filters[f][d][r][c] -= learning_rate * self._acc_filter_gradients[f][d][r][c] / n
+        self.zero_grad()
                         

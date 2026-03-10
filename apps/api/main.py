@@ -11,13 +11,15 @@ from .schemas import (
     CheckpointsResponse,
     EvaluateRequest,
     EvaluateResponse,
+    NetworkInfoRequest,
+    NetworkInfoResponse,
     PredictRequest,
     PredictResponse,
     TrainControlResponse,
     TrainStartRequest,
     TrainState,
 )
-from .services.mnist_service import evaluate_saved_model, list_checkpoints, predict_drawn_digit
+from .services.mnist_service import evaluate_saved_model, get_network_info, list_checkpoints, predict_drawn_digit
 from .services.training_manager import TrainingManager
 
 
@@ -112,7 +114,6 @@ def evaluate(payload: EvaluateRequest) -> dict:
             model_base_path=payload.model_base_path,
             backend_choice=payload.backend_choice,
             test_limit=payload.test_limit,
-            seed=payload.seed,
             force_reload=payload.force_reload,
         )
     except FileNotFoundError as exc:
@@ -129,6 +130,21 @@ def predict(payload: PredictRequest) -> dict:
             backend_choice=payload.backend_choice,
             image_data=payload.image_data,
             top_k=payload.top_k,
+            force_reload=payload.force_reload,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/network", response_model=NetworkInfoResponse)
+def get_network(payload: NetworkInfoRequest) -> dict:
+    """Return architecture info and conv filter heatmaps for the CNN visualizer."""
+    try:
+        return get_network_info(
+            model_base_path=payload.model_base_path,
+            backend_choice=payload.backend_choice,
             force_reload=payload.force_reload,
         )
     except FileNotFoundError as exc:

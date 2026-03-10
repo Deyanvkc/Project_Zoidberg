@@ -127,3 +127,34 @@ class FullyConnectedLayer:
             learning_rate,
         )
         self.weights = d_weights.copy_to_host()
+
+    # --- Mini-batch gradient accumulation ---
+
+    def zero_grad(self) -> None:
+        """Reset accumulated gradients to zero. Call before each mini-batch."""
+        import numpy as np
+        self._acc_weight_gradient = np.zeros((self.input_size, self.output_size), dtype=np.float32)
+        self._acc_bias_gradient = np.zeros((self.output_size,), dtype=np.float32)
+        self._acc_count = 0
+
+    def accumulate_grad(self) -> None:
+        """Add the current backward() gradients into the accumulators."""
+        if not hasattr(self, "_acc_weight_gradient"):
+            self.zero_grad()
+        self._acc_weight_gradient += self.weight_gradient
+        self._acc_bias_gradient += self.bias_gradient
+        self._acc_count += 1
+
+    def update_accumulated(self, learning_rate) -> None:
+        """Apply averaged accumulated gradients then reset."""
+        if not hasattr(self, "_acc_weight_gradient") or self._acc_count == 0:
+            return
+        n = self._acc_count
+        # Temporarily set gradients to the averaged batch gradient, then call
+        # the existing GPU update path so we don't duplicate kernel logic.
+        saved_wg, saved_bg = self.weight_gradient, self.bias_gradient
+        self.weight_gradient = self._acc_weight_gradient / n
+        self.bias_gradient = self._acc_bias_gradient / n
+        self.update(learning_rate)
+        self.weight_gradient, self.bias_gradient = saved_wg, saved_bg
+        self.zero_grad()
