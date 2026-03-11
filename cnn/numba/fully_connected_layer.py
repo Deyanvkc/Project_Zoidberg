@@ -35,6 +35,24 @@ class FullyConnectedLayer:
         )
         self.biases = np.zeros((output_size,), dtype=np.float32)
 
+    def get_config(self) -> dict:
+        return {
+            "input_size": self.input_size,
+            "output_size": self.output_size,
+            "weights": self.weights.tolist(),
+            "biases": self.biases.tolist(),
+        }
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "FullyConnectedLayer":
+        layer = cls(
+            input_size=cfg["input_size"],
+            output_size=cfg["output_size"],
+        )
+        layer.weights = np.asarray(cfg["weights"], dtype=np.float32)
+        layer.biases = np.asarray(cfg["biases"], dtype=np.float32)
+        return layer
+
     def forward(self, input_data):
         self.input_data = np.asarray(input_data, dtype=np.float32)
         result = np.zeros((self.output_size,), dtype=np.float32)

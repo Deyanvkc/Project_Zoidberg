@@ -2,6 +2,13 @@ class FlattenLayer:
     def __init__(self):
         self.input_data = []
 
+    def get_config(self) -> dict:
+        return {}
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "FlattenLayer":
+        return cls()
+
     def forward(self, input_data):
         self.input_data = input_data
         

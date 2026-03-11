@@ -30,6 +30,23 @@ class PoolingLayer:
 
         self.pooling_window = [[i for i in range(self.pool_size)] for i in range(self.pool_size)]
 
+    def get_config(self) -> dict:
+        return {
+            "pool_size": self.pool_size,
+            "stride": self.stride,
+            "pooling_mode": self.pooling_mode,
+            "padding": bool(self.padding),
+        }
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "PoolingLayer":
+        return cls(
+            pool_size=cfg["pool_size"],
+            stride=cfg["stride"],
+            pooling_mode=cfg["pooling_mode"],
+            padding=cfg["padding"],
+        )
+
     def forward(self, input_data):
         self.input_data = np.asarray(copy.deepcopy(input_data), dtype=np.float32)
 

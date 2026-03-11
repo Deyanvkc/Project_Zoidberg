@@ -7,3 +7,4 @@ apps/web/.vite/
 apps/api/__pycache__/
 apps/api/services/__pycache__/
 node_modules
+mnist_model*

@@ -92,41 +92,13 @@ def save_model(network, path):
 
     for layer in network.layers:
         layer_type = _layer_type_name(layer)
+        if not hasattr(layer, "get_config"):
+            raise ValueError(
+                f"Layer '{layer_type}' does not implement get_config(). "
+                "Add get_config() / from_config() to make it serialisable."
+            )
         layer_payload = {"type": layer_type}
-
-        if layer_type == "ConvolutionalLayer":
-            layer_payload.update(
-                {
-                    "nb_filters": layer.nb_filters,
-                    "filter_size": layer.filter_size,
-                    "input_depth": layer.input_depth,
-                    "filters": layer.filters.tolist() if hasattr(layer.filters, "tolist") else layer.filters,
-                    "biases": layer.biases.tolist() if hasattr(layer.biases, "tolist") else layer.biases,
-                }
-            )
-        elif layer_type == "FullyConnectedLayer":
-            layer_payload.update(
-                {
-                    "input_size": layer.input_size,
-                    "output_size": layer.output_size,
-                    "weights": layer.weights.tolist() if hasattr(layer.weights, "tolist") else layer.weights,
-                    "biases": layer.biases.tolist() if hasattr(layer.biases, "tolist") else layer.biases,
-                }
-            )
-        elif layer_type == "PoolingLayer":
-            layer_payload.update(
-                {
-                    "pool_size": layer.pool_size,
-                    "stride": layer.stride,
-                    "pooling_mode": layer.pooling_mode,
-                    "padding": bool(layer.padding),
-                }
-            )
-        elif layer_type in {"FlattenLayer", "ReLULayer"}:
-            pass
-        else:
-            raise ValueError(f"Unsupported layer type for saving: {layer_type}")
-
+        layer_payload.update(layer.get_config())
         layers_payload.append(layer_payload)
 
     problem_type = network.helpers.problem_type
@@ -134,7 +106,7 @@ def save_model(network, path):
         problem_type = problem_type.value
 
     payload = {
-        "format_version": 1,
+        "format_version": 2,
         "backend": backend,
         "problem_type": problem_type,
         "layers": layers_payload,
@@ -159,59 +131,34 @@ def load_model(path, backend=None, use_numba=None):
 
     backend_module = _load_backend(selected_backend)
     NeuralNetwork = backend_module["NeuralNetwork"]
-    ConvolutionalLayer = backend_module["ConvolutionalLayer"]
-    PoolingLayer = backend_module["PoolingLayer"]
-    FlattenLayer = backend_module["FlattenLayer"]
-    FullyConnectedLayer = backend_module["FullyConnectedLayer"]
-    ReLULayer = backend_module["ReLULayer"]
     ProblemType = backend_module["ProblemType"]
 
-    np = None
-    if selected_backend == "numba":
-        import numpy as np
+    # Build a registry of all known layer classes from the loaded backend.
+    # To support a new layer type, just add it to the backend module and
+    # implement get_config / from_config — no changes needed here.
+    layer_registry: dict = {
+        name: backend_module[name]
+        for name in ("ConvolutionalLayer", "PoolingLayer", "FlattenLayer",
+                     "FullyConnectedLayer", "ReLULayer")
+        if name in backend_module
+    }
 
     layers = []
     for layer_payload in payload["layers"]:
         layer_type = layer_payload["type"]
-
-        if layer_type == "ConvolutionalLayer":
-            layer = ConvolutionalLayer(
-                nb_filters=layer_payload["nb_filters"],
-                filter_size=layer_payload["filter_size"],
-                input_depth=layer_payload["input_depth"],
+        cls = layer_registry.get(layer_type)
+        if cls is None:
+            raise ValueError(
+                f"Unknown layer type '{layer_type}'. "
+                "Register it in the backend module and implement from_config()."
             )
-            if selected_backend == "python":
-                layer.filters = layer_payload["filters"]
-                layer.biases = layer_payload["biases"]
-            else:
-                layer.filters = np.asarray(layer_payload["filters"], dtype=np.float32)
-                layer.biases = np.asarray(layer_payload["biases"], dtype=np.float32)
-        elif layer_type == "FullyConnectedLayer":
-            layer = FullyConnectedLayer(
-                input_size=layer_payload["input_size"],
-                output_size=layer_payload["output_size"],
+        if not hasattr(cls, "from_config"):
+            raise ValueError(
+                f"Layer class '{layer_type}' does not implement from_config(). "
+                "Add get_config() / from_config() to make it deserialisable."
             )
-            if selected_backend == "python":
-                layer.weights = layer_payload["weights"]
-                layer.biases = layer_payload["biases"]
-            else:
-                layer.weights = np.asarray(layer_payload["weights"], dtype=np.float32)
-                layer.biases = np.asarray(layer_payload["biases"], dtype=np.float32)
-        elif layer_type == "PoolingLayer":
-            layer = PoolingLayer(
-                pool_size=layer_payload["pool_size"],
-                stride=layer_payload["stride"],
-                pooling_mode=layer_payload["pooling_mode"],
-                padding=layer_payload["padding"],
-            )
-        elif layer_type == "FlattenLayer":
-            layer = FlattenLayer()
-        elif layer_type == "ReLULayer":
-            layer = ReLULayer()
-        else:
-            raise ValueError(f"Unsupported layer type for loading: {layer_type}")
-
-        layers.append(layer)
+        cfg = {k: v for k, v in layer_payload.items() if k != "type"}
+        layers.append(cls.from_config(cfg))
 
     problem_type = ProblemType(payload["problem_type"])
     return NeuralNetwork(layers=layers, problem_type=problem_type)

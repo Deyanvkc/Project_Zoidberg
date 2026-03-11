@@ -4,7 +4,7 @@
     "description": "Full web dashboard for training, evaluating, and using a from-scratch CNN on MNIST — built with React, Tailwind, shadcn-style components, and a FastAPI backend.",
     "main": "index.js",
     "scripts": {
-        "dev": "concurrently --names \"api,web\" --prefix-colors \"cyan,magenta\" \"uv run uvicorn apps.api.main:app --reload --host 0.0.0.0 --port 8000\" \"npm run dev --prefix apps/web\"",
+        "dev": "concurrently --names \"api,web\" --prefix-colors \"cyan,magenta\" \"uv run uvicorn apps.api.main:app --host 0.0.0.0 --port 8000\" \"npm run dev --prefix apps/web\"",
         "dev:api": "uv run uvicorn apps.api.main:app --reload --host 0.0.0.0 --port 8000",
         "dev:web": "npm run dev --prefix apps/web"
     },

@@ -11,6 +11,13 @@ class ReLULayer:
     def __init__(self):
         self.input_data = []
 
+    def get_config(self) -> dict:
+        return {}
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "ReLULayer":
+        return cls()
+
     def forward(self, input_data):
         self.input_data = np.asarray(input_data, dtype=np.float32)
         activated_input = np.zeros_like(self.input_data, dtype=np.float32)

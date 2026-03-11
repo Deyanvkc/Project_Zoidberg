@@ -40,6 +40,26 @@ class ConvolutionalLayer:
                     
         return feature_map
     
+    def get_config(self) -> dict:
+        return {
+            "nb_filters": self.nb_filters,
+            "filter_size": self.filter_size,
+            "input_depth": self.input_depth,
+            "filters": self.filters,
+            "biases": self.biases,
+        }
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "ConvolutionalLayer":
+        layer = cls(
+            nb_filters=cfg["nb_filters"],
+            filter_size=cfg["filter_size"],
+            input_depth=cfg["input_depth"],
+        )
+        layer.filters = cfg["filters"]
+        layer.biases = cfg["biases"]
+        return layer
+
     def backward(self, output_gradient):
         self.bias_gradient = [0.0 for filter in range(self.nb_filters)]
 

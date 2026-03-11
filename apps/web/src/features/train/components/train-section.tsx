@@ -81,6 +81,10 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     const [error, setError] = useState<string | null>(null);
     const [form, setFormRaw] = useState(loadForm);
 
+    // Tracks the updated_at timestamp of the last REST snapshot applied so we
+    // can discard SSE events that carry an older state (stale replay).
+    const lastRestTimestampRef = useRef<string>("");
+
     const setForm: typeof setFormRaw = useCallback((updater) => {
         setFormRaw((prev) => {
             const next = typeof updater === "function" ? updater(prev) : updater;
@@ -96,21 +100,37 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     const loadState = useCallback(async () => {
         try {
             const snapshot = await getTrainingState();
+            lastRestTimestampRef.current = snapshot.updated_at;
             setState(snapshot);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Failed to fetch training state.");
         }
     }, []);
 
+    // Fetch once on mount.
     useEffect(() => {
         void loadState();
     }, [loadState]);
 
-    useTrainingEvents(
-        useCallback((event: TrainEvent) => {
+    useTrainingEvents({
+        onEvent: useCallback((event: TrainEvent) => {
+            // Discard events whose embedded state is older than the last REST
+            // snapshot we applied — this prevents stale replays from
+            // overwriting a fresher snapshot fetched on reconnect.
+            if (
+                lastRestTimestampRef.current &&
+                event.state.updated_at < lastRestTimestampRef.current
+            ) {
+                return;
+            }
             setState(event.state);
         }, []),
-    );
+        // Re-fetch a clean REST snapshot every time the SSE connection
+        // (re)opens so we never miss state from a gap in the event stream.
+        onReconnect: useCallback(() => {
+            void loadState();
+        }, [loadState]),
+    });
 
     const statusBadgeVariant = useMemo(() => {
         switch (state.status) {

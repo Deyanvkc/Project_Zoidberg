@@ -11,6 +11,24 @@ class FullyConnectedLayer:
         self.weights = [[uniform(-limit, limit) for __ in range(output_size)] for _ in range(input_size)]
         self.biases = [0.0 for _ in range(output_size)]
         
+    def get_config(self) -> dict:
+        return {
+            "input_size": self.input_size,
+            "output_size": self.output_size,
+            "weights": self.weights,
+            "biases": self.biases,
+        }
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "FullyConnectedLayer":
+        layer = cls(
+            input_size=cfg["input_size"],
+            output_size=cfg["output_size"],
+        )
+        layer.weights = cfg["weights"]
+        layer.biases = cfg["biases"]
+        return layer
+
     def forward(self, input_data):
         result = []
         

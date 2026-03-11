@@ -194,22 +194,21 @@ def build_network(backend):
     # Describe only the conv/pool stack — no manual size arithmetic needed.
     # compute_fc_input_size() derives the flattened size automatically.
     conv_pool_specs = [
-        {"type": "conv", "nb_filters": 8,  "filter_size": 3},   # (1,28,28)  -> (8,26,26)
+        {"type": "conv", "nb_filters": 16,  "filter_size": 5},   # (1,28,28)  -> (8,26,26)
         {"type": "pool", "stride": 2},                           # (8,26,26)  -> (8,13,13)
         {"type": "conv", "nb_filters": 32, "filter_size": 3},   # (8,13,13)  -> (32,11,11)
-        {"type": "conv", "nb_filters": 32, "filter_size": 3},   # (32,11,11) -> (32,9,9)
-        {"type": "pool", "stride": 2},                           # (32,9,9)   -> (32,4,4)
+        {"type": "pool", "stride": 2},                           # (32,11,11)   -> (32,5,5)
     ]
 
     fc_input_size = compute_fc_input_size((1, 28, 28), conv_pool_specs)  # -> 512
 
     layers = [
-        ConvolutionalLayer(nb_filters=8,  filter_size=3, input_depth=1),
+        ConvolutionalLayer(nb_filters=16,  filter_size=5, input_depth=1),
+        ReLULayer(),
         PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
-        ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=8),
+        ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=16),
         ReLULayer(),
-        ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=32),
         PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
         FlattenLayer(),

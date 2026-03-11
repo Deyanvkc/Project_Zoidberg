@@ -48,6 +48,26 @@ class ConvolutionalLayer:
             dtype=np.float32,
         )
 
+    def get_config(self) -> dict:
+        return {
+            "nb_filters": self.nb_filters,
+            "filter_size": self.filter_size,
+            "input_depth": self.input_depth,
+            "filters": self.filters.tolist(),
+            "biases": self.biases.tolist(),
+        }
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "ConvolutionalLayer":
+        layer = cls(
+            nb_filters=cfg["nb_filters"],
+            filter_size=cfg["filter_size"],
+            input_depth=cfg["input_depth"],
+        )
+        layer.filters = np.asarray(cfg["filters"], dtype=np.float32)
+        layer.biases = np.asarray(cfg["biases"], dtype=np.float32)
+        return layer
+
     def forward(self, input_data):
         self.input_data = np.asarray(input_data, dtype=np.float32)
         self.nb_channel = len(self.input_data)

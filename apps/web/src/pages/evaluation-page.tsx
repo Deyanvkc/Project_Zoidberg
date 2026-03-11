@@ -8,11 +8,11 @@ interface EvaluationPageProps {
 
 export function EvaluationPage({ modelPath, onModelPathChange }: EvaluationPageProps) {
     return (
-        <section className="grid gap-6 xl:grid-cols-3 2xl:grid-cols-4">
+        <section className="grid items-start gap-6 xl:grid-cols-3 2xl:grid-cols-4">
             <div className="xl:col-span-2 2xl:col-span-3">
                 <EvaluateSection modelPath={modelPath} onModelPathChange={onModelPathChange} />
             </div>
-            <div>
+            <div className="flex flex-col gap-6">
                 <CheckpointsSection modelPath={modelPath} onSelectModelPath={onModelPathChange} />
             </div>
         </section>
