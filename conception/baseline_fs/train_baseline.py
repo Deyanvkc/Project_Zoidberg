@@ -59,8 +59,8 @@ Y_train = [] # contient la vérité terrain (les étiquettes 0 ou 1)
 conversion_img("../../data/chest_Xray/train/NORMAL/", train_data_normal, X_train)
 conversion_img("../../data/chest_Xray/train/PNEUMONIA/", train_data_pneumonia, X_train)
 
-epochs = 100
-learning_rate = 0.001
+epochs = 120
+learning_rate = 0.003
 
 # on ajoute un chiffre binaire a chaque type d'image pour la liste finale Y
 Y_normal = [0] * len(train_data_normal)
