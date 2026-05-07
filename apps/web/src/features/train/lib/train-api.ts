@@ -1,8 +1,13 @@
 import { apiFetch } from "@/shared/lib/http";
 import type { TrainControlResponse, TrainState } from "@/shared/lib/types";
 
+export type DatasetChoice = "mnist" | "pneumonia";
+export type BalanceStrategy = "none" | "oversample" | "undersample" | "class_weight";
+
 export interface StartTrainingPayload {
     backend: "python" | "numba";
+    /** Choix du dataset cible — pneumonia utilise data/chest_xray/, mnist utilise data/mnist/. */
+    dataset: DatasetChoice;
     epochs: number;
     learning_rate: number;
     lr_decay: number;
@@ -16,6 +21,11 @@ export interface StartTrainingPayload {
     batch_size: number;
     shuffle: boolean;
     resume_from_disk: boolean;
+
+    // Parametres specifiques au dataset pneumonia (ignores quand dataset=mnist)
+    pneumonia_augment: boolean;
+    pneumonia_balance: BalanceStrategy;
+    pneumonia_image_size: number;
 }
 
 export function getTrainingState() {

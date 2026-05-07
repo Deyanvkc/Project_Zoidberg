@@ -71,12 +71,33 @@ class PerClassResult(BaseModel):
     accuracy: float
 
 
+class ClassMetrics(BaseModel):
+    """precision / recall / F1 / support pour une classe."""
+    precision: float
+    recall: float
+    f1: float
+    support: int = 0
+
+
+class AvgMetrics(BaseModel):
+    precision: float
+    recall: float
+    f1: float
+
+
 class EvaluateResponse(BaseModel):
     model_path: str
     backend: Literal["python", "numba"]
     samples: int
     accuracy: float
     per_class: list[PerClassResult]
+    # Metriques etendues — peuvent etre absentes pour les anciens checkpoints
+    confusion_matrix: list[list[int]] | None = None
+    macro_avg: AvgMetrics | None = None
+    weighted_avg: AvgMetrics | None = None
+    roc_auc: float | None = None
+    average_precision: float | None = None
+    per_class_metrics: dict[int, ClassMetrics] | None = None
 
 
 class PredictRequest(BaseModel):

@@ -141,12 +141,51 @@ def evaluate_saved_model(
                 }
             )
 
+    # Metriques etendues via src.metrics — utiles pour la frontend riche
+    # (matrice de confusion, F1 macro, etc.)
+    try:
+        from src.metrics import classification_report
+        # On determine n_classes depuis la sortie du reseau (10 pour MNIST,
+        # 2 ou 3 pour pneumonia). On utilise la premiere prediction comme reference.
+        first_out = network.predict(test_dataset[0]) if test_dataset else [0]
+        n_classes = len(first_out) if isinstance(first_out, (list, tuple)) else 2
+
+        y_true = list(test_labels)
+        y_pred = []
+        y_proba = None
+        if n_classes == 2:
+            y_proba = []
+            for sample in test_dataset:
+                out = network.predict(sample)
+                p1 = float(out[1] if len(out) > 1 else out[0])
+                y_proba.append(p1)
+                y_pred.append(1 if p1 >= 0.5 else 0)
+        else:
+            for sample in test_dataset:
+                out = network.predict(sample)
+                y_pred.append(int(np.argmax(out)))
+
+        report = classification_report(
+            y_true, y_pred, y_proba=y_proba, n_classes=n_classes,
+        )
+        rich_metrics = {
+            "confusion_matrix": report["confusion_matrix"],
+            "macro_avg": report["macro_avg"],
+            "weighted_avg": report["weighted_avg"],
+            "roc_auc": report["roc_auc"],
+            "average_precision": report["average_precision"],
+            "per_class_metrics": report["per_class"],
+        }
+    except Exception as exc:  # pragma: no cover — metriques etendues non bloquantes
+        rich_metrics = {"error_extended_metrics": str(exc)}
+
     return {
         "model_path": str(Path(model_base_path).with_suffix(".json")),
         "backend": backend_used,
         "samples": len(test_labels),
         "accuracy": accuracy,
         "per_class": per_class,
+        **rich_metrics,
     }
 
 

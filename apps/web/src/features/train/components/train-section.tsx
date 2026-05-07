@@ -50,22 +50,26 @@ interface TrainSectionProps {
     onModelPathChange: (path: string) => void;
 }
 
-const FORM_STORAGE_KEY = "mnist-dashboard:train-form";
+const FORM_STORAGE_KEY = "pneumonia-lab:train-form";
 
 const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     backend: "python",
+    dataset: "pneumonia",
     epochs: 2,
-    learning_rate: 0.01,
+    learning_rate: 0.001,
     lr_decay: 1,
-    train_limit: 1000,
-    test_limit: 200,
+    train_limit: 200,
+    test_limit: 100,
     checkpoint_every: 0,
     early_stop_patience: 0,
     lr_reduce_patience: 0,
     lr_reduce_factor: 0.5,
-    batch_size: 1,
+    batch_size: 4,
     shuffle: true,
     resume_from_disk: false,
+    pneumonia_augment: false,
+    pneumonia_balance: "none",
+    pneumonia_image_size: 64,
 };
 
 function loadForm(): Omit<StartTrainingPayload, "save_base_path"> {
@@ -193,6 +197,16 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             </CardHeader>
             <CardContent className="space-y-6">
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <Field label="Dataset" hint="Pneumonia = chest X-ray images from Kaggle (binary NORMAL vs PNEUMONIA). MNIST = handwritten digits (validation rapide du CNN). Dataset doit être présent dans data/.">
+                        <Select
+                            value={form.dataset}
+                            options={[
+                                { value: "pneumonia", label: "Chest X-Ray (Pneumonia)" },
+                                { value: "mnist", label: "MNIST (digits)" },
+                            ]}
+                            onChange={(event) => setForm((prev) => ({ ...prev, dataset: event.target.value as "mnist" | "pneumonia" }))}
+                        />
+                    </Field>
                     <Field label="Backend" hint="Python runs on the CPU using pure Python/NumPy — safe and portable. Numba compiles the inner loops to CUDA GPU kernels for a large speed-up, but requires a compatible NVIDIA GPU and the numba package.">
                         <Select
                             value={form.backend}
@@ -286,6 +300,48 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                         />
                     </Field>
                 </div>
+
+                {form.dataset === "pneumonia" && (
+                    <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+                        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-primary">
+                            Paramètres pneumonia
+                        </h3>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            <Field label="Image size (px)" hint="Taille cible des images (carrée). 64 est le compromis vitesse/détail historique. Augmenter à 96 ou 128 capture plus de détails au prix d'un coût ×2 à ×4 par image.">
+                                <Input
+                                    type="number"
+                                    min={16}
+                                    max={256}
+                                    step={16}
+                                    value={form.pneumonia_image_size}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_image_size: Number(event.target.value) || 64 }))}
+                                />
+                            </Field>
+                            <Field label="Balance strategy" hint="Le dataset a ~74% PNEUMONIA. oversample = duplique les NORMAL pour équilibrer. undersample = enlève des PNEUMONIA. class_weight = poids inversement proportionnels dans la loss (à venir). none = pas d'ajustement.">
+                                <Select
+                                    value={form.pneumonia_balance}
+                                    options={[
+                                        { value: "none", label: "Aucun (déséquilibré)" },
+                                        { value: "oversample", label: "Oversample minorité" },
+                                        { value: "undersample", label: "Undersample majorité" },
+                                        { value: "class_weight", label: "Class weight" },
+                                    ]}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_balance: event.target.value as typeof prev.pneumonia_balance }))}
+                                />
+                            </Field>
+                            <Field label="Augmentation" hint="Active le pipeline d'augmentation (rotation, brightness, contrast, blur). Pas de miroir horizontal (asymétrie cardiaque).">
+                                <label className="flex items-center gap-2 px-3 py-2 text-sm">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.pneumonia_augment}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_augment: event.target.checked }))}
+                                    />
+                                    Activée
+                                </label>
+                            </Field>
+                        </div>
+                    </div>
+                )}
 
                 <div className="grid gap-2">
                     <Label htmlFor="save-path">Save model path</Label>
