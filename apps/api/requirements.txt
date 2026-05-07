@@ -4,3 +4,11 @@ numpy>=1.26.0
 pillow>=10.0.0
 pydantic>=2.8.0
 numba>=0.60.0
+
+# Notebooks et analyse exploratoire
+jupyter>=1.0.0
+jupyterlab>=4.0.0
+ipykernel>=6.29.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
+pandas>=2.2.0

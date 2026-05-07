@@ -1,4 +1,4 @@
-.PHONY: setup dev api web
+.PHONY: setup dev api web notebook
 
 setup:
 	./scripts/setup.sh
@@ -11,3 +11,6 @@ api:
 
 web:
 	cd apps/web && npm run dev
+
+notebook:
+	uv run --python .venv/bin/python jupyter lab notebooks/
