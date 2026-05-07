@@ -9,10 +9,12 @@ from pydantic import BaseModel, Field
 BackendChoice = Literal["auto", "python", "numba"]
 TrainBackendChoice = Literal["python", "numba"]
 TrainingStatus = Literal["idle", "running", "paused", "stopped", "completed", "error"]
+DatasetChoice = Literal["mnist", "pneumonia"]
 
 
 class TrainStartRequest(BaseModel):
     backend: TrainBackendChoice = "python"
+    dataset: DatasetChoice = "mnist"
     epochs: int = Field(default=2, ge=1, le=500)
     learning_rate: float = Field(default=0.01, gt=0)
     lr_decay: float = Field(default=1.0, gt=0)
@@ -26,6 +28,10 @@ class TrainStartRequest(BaseModel):
     batch_size: int = Field(default=1, ge=1)
     shuffle: bool = True
     resume_from_disk: bool = False
+    # Specifique pneumonia : augmente / equilibre les classes pendant le training
+    pneumonia_augment: bool = False
+    pneumonia_balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
+    pneumonia_image_size: int = Field(default=64, ge=16, le=256)
 
 
 class TrainState(BaseModel):
