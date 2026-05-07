@@ -69,11 +69,24 @@ Source : `notebooks/outputs/01_eda_pneumonia/resolution_stats.csv`.
 
 ### Déséquilibre des classes
 
-- Le dataset Kaggle officiel est connu pour être **déséquilibré** (~3× plus
-  de PNEUMONIA que de NORMAL dans le train set).
-- *Majority baseline* : un classifieur trivial qui prédit toujours la classe
-  majoritaire obtient déjà une accuracy haute → l'**accuracy seule est trompeuse**.
-- À chiffrer dans `notebooks/outputs/01_eda_pneumonia/class_balance.csv`.
+Comptes mesurés (dataset Kaggle officiel) :
+
+| Split | NORMAL | PNEUMONIA | Total | % PNEUMONIA |
+|---|---|---|---|---|
+| `train` | 1 341 | 3 875 | 5 216 | 74.3 % |
+| `test`  | 234   | 390   | 624   | 62.5 % |
+| `val`   | 8     | 8     | 16    | 50.0 % |
+
+Conséquences pratiques :
+
+- **Majority baseline** sur train = 74.3 % d'accuracy en prédisant toujours « PNEUMONIA » → l'**accuracy seule n'est pas exploitable**, il faut au minimum Recall + F1 + ROC-AUC.
+- Le déséquilibre est traité via les stratégies du module `src/dataset/balancing.py` (oversample / undersample / class_weight).
+
+### Le split `val/` officiel est trop petit
+
+Le dossier `val/` du dataset Kaggle ne contient que **16 images** (8 NORMAL + 8 PNEUMONIA), ce qui est **insuffisant pour une vraie validation** (variance énorme du score, pas de stratification possible).
+
+**Stratégie retenue** : on **ignore** le `val/` officiel et on génère un split stratifié sur `train/` à la volée via `src.dataset.splits.stratified_train_val_split(y, val_ratio=0.15)`. Le `test/` reste utilisé tel quel pour le score final.
 
 ## Stratégie de preprocessing
 
