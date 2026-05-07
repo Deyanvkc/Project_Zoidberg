@@ -1,9 +1,8 @@
 # Plan d'exécution — T-DEV-810 Zoidberg 2.0
 
 > Plan structuré par EPICs, depuis l'unification du dépôt jusqu'à la soutenance.
-> Pour le détail technique des modules existants, voir [`RECAP.md`](./RECAP.md).
-> Pour la roadmap technique des chantiers ML, voir [`ROADMAP.md`](./ROADMAP.md).
-> Pour ce qui est fait / reste à faire en checklist, voir [`DONE.md`](./DONE.md) et [`TODO.md`](./TODO.md).
+> Pour le détail technique de chaque module et chaque algorithme, voir les notebooks
+> dans [`notebooks/`](./notebooks/) et la documentation dans [`docs/`](./docs/).
 
 ---
 
@@ -43,7 +42,7 @@ Structure cible mise en place :
 zoidberg-2.0/
 ├── README.md                          # quickstart projet
 ├── EXECUTION_PLAN.md                  # ce fichier
-├── RECAP.md / DONE.md / TODO.md / ROADMAP.md
+├── ARCHITECTURE.md                    # design du dashboard
 ├── docs/
 │   ├── ARCHITECTURE.md                # déjà existant
 │   ├── DATASET.md                     # placeholder (EPIC 1)
@@ -128,36 +127,73 @@ Tout nouveau travail part de `integration/unified` et y revient via PR :
 
 ## EPIC 1 — CNN sur le dataset pneumonie 🔴 BLOQUANT
 
-À détailler. Voir [`ROADMAP.md`](./ROADMAP.md) § Étape 1.
+Brancher le CNN actuellement entraîné sur MNIST sur les radiographies thoraciques.
+Implique : `train_pneumonia.py` (calqué sur `train_mnist.py`), adaptation de l'archi
+pour 64×64, bascule en `ProblemType.BINARY`, intégration dans le dashboard.
+
+Livrables : `scripts/train_cnn.py`, `notebooks/01_eda_pneumonia.ipynb`,
+`docs/DATASET.md` complété.
 
 ## EPIC 2 — Pipeline data unifié + format de sauvegarde unifié 🔴
 
-À détailler. Voir [`TODO.md`](./TODO.md) § Pipeline data unifié.
+Module `src/dataset/loader.py` qui remplace `_legacy_data_loader.py` et
+`_legacy_image_processor.py`. Module `src/persistence.py` au format unifié
+`format_version: 2` partagé par les 3 algos. Migration de `cnn/` sous
+`src/models/cnn/`.
+
+Livrables : `src/dataset/loader.py`, `src/persistence.py`, migration `cnn/`.
 
 ## EPIC 3 — Métriques médicales unifiées 🔴
 
-À détailler. Voir [`ROADMAP.md`](./ROADMAP.md) § Étape 2.
+Module `src/metrics.py` from-scratch avec `accuracy`, `confusion_matrix`,
+`precision_recall_f1`, `roc_auc`, `classification_report`. Branchement dans
+les testers des 3 algos et dans `apps/api/services/`.
+
+Livrables : `src/metrics.py`, `tests/test_metrics.py`, mise à jour
+`apps/api/schemas.py:EvaluateResponse`.
 
 ## EPIC 4 — Modèles hiérarchiques (NORMAL → VIRUS/BACTERIE) 🟢
 
-À détailler. Voir bonus 3 classes dans [`TODO.md`](./TODO.md).
+Wrapper deux étages (`src/models/hierarchical.py`) : étage 1 binaire NORMAL vs
+PNEUMONIA, étage 2 binaire VIRUS vs BACTERIA conditionnel.
+
+Livrables : `src/models/hierarchical.py`, `notebooks/06_hierarchical_models.ipynb`.
 
 ## EPIC 5 — Améliorations MLP (ReLU, PCA, mini-batch) 🟡
 
-À détailler. Voir [`ROADMAP.md`](./ROADMAP.md) § Étape 5.
+Remplacer la sigmoid de la couche cachée par ReLU. PCA en amont pour réduire
+de 4096 à ~100 features. Mini-batch sur LR + MLP.
+
+Livrables : refactor `src/models/mlp.py`, `conception/utils/pca.py`.
 
 ## EPIC 6 — K-Fold + comparaison rigoureuse 🔴
 
-À détailler. Voir [`ROADMAP.md`](./ROADMAP.md) § Étape 3.
+`src/cross_validation.py` avec K-Fold stratifiée. `scripts/compare_algos.py`
+qui produit le tableau comparatif final (Accuracy, Recall, F1, AUC ± std).
+
+Livrables : `src/cross_validation.py`, `scripts/compare_algos.py`,
+`notebooks/07_cross_validation.ipynb`, `notebooks/08_final_comparison.ipynb`.
 
 ## EPIC 7 — Notebooks pédagogiques 🟡
 
-À détailler. Voir `notebooks/README.md`.
+9 notebooks (voir `notebooks/README.md`) qui orchestrent depuis `src/` et
+documentent chaque algo de bout en bout.
+
+Livrables : `notebooks/03_baseline_lr.ipynb`, `notebooks/04_mlp.ipynb`,
+`notebooks/05_cnn.ipynb`, `docs/ALGORITHMS.md` complété.
 
 ## EPIC 8 — Documentation finale (ADRs, model cards, INSTALL) 🟡
 
-À détailler. Voir [`TODO.md`](./TODO.md) § Documentation.
+ADRs (`docs/decisions/ADR-*.md`), `INSTALL.md` détaillé, model cards par
+modèle entraîné, `docs/CODE_TOUR.md` pour onboarder un nouveau venu en 15 min.
+
+Livrables : 8 ADRs, `INSTALL.md`, `docs/MODEL_CARDS.md`, `docs/CODE_TOUR.md`.
 
 ## EPIC 9 — Rapport HTML + analyse d'échecs + soutenance 🟢
 
-À détailler. Voir [`TODO.md`](./TODO.md) § Documentation pour la soutenance.
+`scripts/generate_report.py` qui agrège les notebooks en `docs/REPORT.html`.
+`notebooks/09_failure_analysis.ipynb` sur les erreurs du meilleur modèle.
+Slides + screencast pour la soutenance.
+
+Livrables : `docs/REPORT.html`, `notebooks/09_failure_analysis.ipynb`,
+`docs/DEMO.md`.

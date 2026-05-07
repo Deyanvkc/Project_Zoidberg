@@ -8,13 +8,11 @@ Comparaison **from-scratch** de trois algorithmes de classification (Régression
 
 | Fichier | Rôle |
 |---|---|
-| [`RECAP.md`](./RECAP.md) | Récapitulatif technique complet — architecture, formules, choix de design |
-| [`DONE.md`](./DONE.md) | Inventaire de tout ce qui est implémenté |
-| [`TODO.md`](./TODO.md) | Checklist de ce qui reste à faire, classé par criticité |
-| [`ROADMAP.md`](./ROADMAP.md) | Plan d'exécution étape par étape (fichiers, code, estimations) |
 | [`EXECUTION_PLAN.md`](./EXECUTION_PLAN.md) | Plan structuré par EPICs, depuis l'unification jusqu'à la soutenance |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Design du dashboard (rebuild Gradio → React/FastAPI) |
-| [`docs/`](./docs/) | DATASET.md, ALGORITHMS.md, ADRs |
+| [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (à compléter — EPIC 1) |
+| [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des 3 algos (à compléter — EPIC 7) |
+| [`docs/decisions/`](./docs/decisions/) | Architecture Decision Records (ADRs) |
 
 ## Structure du dépôt (cible EPIC 0)
 
