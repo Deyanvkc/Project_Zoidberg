@@ -1,5 +1,13 @@
-from utils.math_utils import MathUtils
-from utils.model_manager import ModelManager
+import os
+import sys
+
+# Racine du dépôt sur sys.path
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from src._legacy.math_utils import MathUtils
+from src._legacy.model_manager import ModelManager
 
 class MLPTester:
     def __init__(self, epochs, neurones):

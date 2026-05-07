@@ -1,12 +1,13 @@
 import os, sys
 
-# chemin absolu du dossier parent - on l'ajoute à sys.path
-dossier_parent = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-sys.path.append(dossier_parent)
+# Racine du dépôt sur sys.path
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 # import des classes
-from utils.image_processor import ImageProcessor
-from mlp_fs.mlp_tester import MLPTester
+from src.dataset._legacy_image_processor import ImageProcessor
+from conception.mlp_fs.mlp_tester import MLPTester
 
 if __name__ == "__main__":
     neurones = 16

@@ -1,12 +1,12 @@
 import os, sys
 
-# chemin absolu du dossier parent - on l'ajoute à sys.path
-dossier_parent = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-if dossier_parent not in sys.path:
-    sys.path.append(dossier_parent)
+# Racine du dépôt sur sys.path
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-from utils.data_loader import DataLoader
-from baseline_model import BaselineModel
+from src.dataset._legacy_data_loader import DataLoader
+from src.models.baseline import BaselineModel
 
 class BaselineTester:
     def __init__(self, data_dir, epochs=120):

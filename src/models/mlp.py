@@ -1,5 +1,13 @@
+import os
 import random
-from utils.math_utils import MathUtils
+import sys
+
+# On ajoute la racine du dépôt à sys.path pour que les helpers legacy restent importables.
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from src._legacy.math_utils import MathUtils
 
 class MLP:
     def __init__(self, neurones, epochs, learning_rate):
