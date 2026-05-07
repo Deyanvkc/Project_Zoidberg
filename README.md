@@ -1,17 +1,46 @@
 # Zoidberg 2.0 — Détection de pneumonie sur radiographies thoraciques
 
-Comparaison **from-scratch** de trois algorithmes de classification (Régression Logistique, MLP, CNN) sur le dataset Chest X-Ray Pneumonia, avec tableau de bord web pour piloter l'entraînement, l'évaluation et la prédiction.
-
-> ⚠️ **État actuel** : le CNN tourne pour l'instant sur **MNIST** (28×28, 10 classes) en validation rapide. Le portage sur `chest_Xray` est le prochain chantier prioritaire. La régression logistique et le MLP, eux, sont déjà branchés sur `chest_Xray` (résultats 73 % et 82 % d'accuracy).
+Comparaison **from-scratch** de plusieurs algorithmes de classification (Régression Logistique, MLP, CNN, classifieur hiérarchique) sur le dataset Chest X-Ray Pneumonia, avec tableau de bord web pour piloter l'entraînement, l'évaluation et la prédiction.
 
 ## Documentation projet
 
 | Fichier | Rôle |
 |---|---|
+| [`docs/INSTALL.md`](./docs/INSTALL.md) | **Installation pas-à-pas** (Windows / Linux / macOS) |
+| [`docs/USAGE.md`](./docs/USAGE.md) | **Comment lancer / entraîner / évaluer** — guide pratique |
+| [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) | Convention de branches et workflow de PR |
+| [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des algorithmes (math + intuition) |
+| [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (volumes, déséquilibre, splits) |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Design du dashboard (rebuild Gradio → React/FastAPI) |
-| [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (à compléter) |
-| [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des 3 algos (à compléter) |
 | [`docs/decisions/`](./docs/decisions/) | Architecture Decision Records (ADRs) |
+
+## Quickstart en 5 minutes
+
+```powershell
+# 1. Cloner et créer le venv
+git clone https://github.com/EpitechMscProPromo2027/T-DEV-810-NCY_2.git
+cd T-DEV-810-NCY_2
+git checkout develop
+py -m venv .venv
+
+# 2. Installer les dépendances
+.venv\Scripts\pip install --upgrade pip
+.venv\Scripts\pip install -r apps/api/requirements.txt
+cd apps/web && npm install && cd ../..
+
+# 3. Télécharger le dataset (voir docs/INSTALL.md §5)
+.venv\Scripts\kaggle datasets download -d paultimothymooney/chest-xray-pneumonia -p data --unzip
+
+# 4. Lancer le dashboard
+npm run dev
+# → http://localhost:5173 (frontend) + http://localhost:8000 (API)
+
+# OU lancer un notebook
+.venv\Scripts\jupyter lab notebooks
+```
+
+Pour les détails (Linux/macOS, troubleshooting, token Kaggle...), voir [`docs/INSTALL.md`](./docs/INSTALL.md).
+Pour les commandes du quotidien (entraîner, évaluer, comparer), voir [`docs/USAGE.md`](./docs/USAGE.md).
 
 ## Structure du dépôt
 
@@ -42,7 +71,7 @@ zoidberg-2.0/
 
 ## Convention de branches
 
-Tout nouveau travail part de `integration/unified` et y revient via Pull Request.
+Tout nouveau travail part de `develop` et y revient via Pull Request.
 
 | Préfixe | Usage | Exemple |
 |---|---|---|
