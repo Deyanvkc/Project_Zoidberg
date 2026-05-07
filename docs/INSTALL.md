@@ -28,10 +28,10 @@
 ```bash
 git clone https://github.com/EpitechMscProPromo2027/T-DEV-810-NCY_2.git
 cd T-DEV-810-NCY_2
-git checkout integration/unified
+git checkout develop
 ```
 
-`integration/unified` est le tronc actif. Ne jamais travailler directement dessus — toute nouvelle modif passe par une branche (voir conventions dans `README.md`).
+`develop` est le tronc actif. Ne jamais travailler directement dessus — toute nouvelle modif passe par une branche (voir conventions dans `README.md`).
 
 ---
 
