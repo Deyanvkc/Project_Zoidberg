@@ -77,3 +77,31 @@ class BaselineModel:
             modele_charge = json.load(fichier)
             self.w = modele_charge["W"]
             self.b = modele_charge["B"]
+
+    def evaluate(self, X, y, class_names=None):
+        """Evalue le modele sur (X, y) et retourne un classification_report complet.
+
+        Pratique pour les notebooks et le dashboard : sortie identique pour les
+        3 algorithmes du projet, ce qui permet un evaluateur generique.
+
+        Args:
+            X: liste des features (vecteurs 1D normalises).
+            y: labels (entiers 0 = NORMAL ou 1 = PNEUMONIA).
+            class_names: noms a afficher dans le rapport.
+
+        Returns:
+            Dict produit par ``src.metrics.classification_report``, incluant
+            accuracy, confusion_matrix, per_class precision/recall/F1,
+            ROC-AUC et average_precision.
+        """
+        # Import local pour eviter une dependance circulaire potentielle
+        from src.metrics import classification_report
+
+        if class_names is None:
+            class_names = ["NORMAL", "PNEUMONIA"]
+
+        y_proba = [self.predict(x) for x in X]
+        y_pred = [1 if p >= 0.5 else 0 for p in y_proba]
+        return classification_report(
+            y, y_pred, y_proba=y_proba, n_classes=2, class_names=class_names,
+        )
