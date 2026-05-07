@@ -15,11 +15,13 @@ if str(REPO_ROOT) not in sys.path:
 
 import train_mnist
 from model_io import load_training_state, save_training_state
+from scripts import train_cnn  # build_pneumonia_network + load_pneumonia_split
 
 from .mnist_service import backend_from_network, set_model_cache
 
 
 MNIST_TRAIN_SAMPLES = 60000
+PNEUMONIA_TRAIN_SAMPLES = 5216  # apres oversample : 7750 (3875 * 2). Suffit pour le calcul du progress %.
 PROBE_MAX_SAMPLES = 200
 
 
@@ -279,6 +281,11 @@ class TrainingManager:
             backend = str(payload["backend"])
             resume_from_disk = bool(payload.get("resume_from_disk", False))
 
+            dataset_choice = str(payload.get("dataset", "mnist"))
+            pneumonia_augment = bool(payload.get("pneumonia_augment", False))
+            pneumonia_balance = str(payload.get("pneumonia_balance", "none"))
+            pneumonia_image_size = int(payload.get("pneumonia_image_size", 64))
+
             resuming = False
             start_epoch = 0
             start_step = 0
@@ -339,10 +346,13 @@ class TrainingManager:
             self._session["current_step"] = start_step
             self._session["current_loss"] = None
 
+            dataset_total = (
+                PNEUMONIA_TRAIN_SAMPLES if dataset_choice == "pneumonia" else MNIST_TRAIN_SAMPLES
+            )
             total_steps_per_epoch = (
-                MNIST_TRAIN_SAMPLES
+                dataset_total
                 if s_train_limit is None
-                else min(max(int(s_train_limit), 0), MNIST_TRAIN_SAMPLES)
+                else min(max(int(s_train_limit), 0), dataset_total)
             )
             remaining = max(total_epochs - start_epoch, 0)
             initial_offset = min(max(start_step, 0), total_steps_per_epoch) if remaining > 0 else 0
@@ -554,37 +564,69 @@ class TrainingManager:
         try:
             flags = {"use_numba": s_backend == "numba"}
             backend_module = train_mnist.load_backend(**flags)
-            data_dir = REPO_ROOT / "data" / "mnist"
 
-            tr_images_path = train_mnist.resolve_mnist_path(
-                data_dir, "train-images.idx3-ubyte", "train-images-idx3-ubyte"
-            )
-            tr_labels_path = train_mnist.resolve_mnist_path(
-                data_dir, "train-labels.idx1-ubyte", "train-labels-idx1-ubyte"
-            )
-            te_images_path = train_mnist.resolve_mnist_path(
-                data_dir, "t10k-images.idx3-ubyte", "t10k-images-idx3-ubyte"
-            )
-            te_labels_path = train_mnist.resolve_mnist_path(
-                data_dir, "t10k-labels.idx1-ubyte", "t10k-labels-idx1-ubyte"
-            )
+            if dataset_choice == "mnist":
+                data_dir = REPO_ROOT / "data" / "mnist"
 
-            tr_imgs, tr_rows, tr_cols = train_mnist.read_idx_images(tr_images_path)
-            tr_lbls = train_mnist.read_idx_labels(tr_labels_path)
-            te_imgs, te_rows, te_cols = train_mnist.read_idx_images(te_images_path)
-            te_lbls = train_mnist.read_idx_labels(te_labels_path)
+                tr_images_path = train_mnist.resolve_mnist_path(
+                    data_dir, "train-images.idx3-ubyte", "train-images-idx3-ubyte"
+                )
+                tr_labels_path = train_mnist.resolve_mnist_path(
+                    data_dir, "train-labels.idx1-ubyte", "train-labels-idx1-ubyte"
+                )
+                te_images_path = train_mnist.resolve_mnist_path(
+                    data_dir, "t10k-images.idx3-ubyte", "t10k-images-idx3-ubyte"
+                )
+                te_labels_path = train_mnist.resolve_mnist_path(
+                    data_dir, "t10k-labels.idx1-ubyte", "t10k-labels-idx1-ubyte"
+                )
 
-            tr_dataset, tr_targets, _ = train_mnist.build_subset(
-                tr_imgs, tr_lbls, tr_rows, tr_cols, None  # full pool; epoch_limit slices per epoch
-            )
-            te_dataset, _, te_raw = train_mnist.build_subset(
-                te_imgs, te_lbls, te_rows, te_cols, s_test_limit
-            )
+                tr_imgs, tr_rows, tr_cols = train_mnist.read_idx_images(tr_images_path)
+                tr_lbls = train_mnist.read_idx_labels(tr_labels_path)
+                te_imgs, te_rows, te_cols = train_mnist.read_idx_images(te_images_path)
+                te_lbls = train_mnist.read_idx_labels(te_labels_path)
+
+                tr_dataset, tr_targets, _ = train_mnist.build_subset(
+                    tr_imgs, tr_lbls, tr_rows, tr_cols, None  # full pool; epoch_limit slices per epoch
+                )
+                te_dataset, _, te_raw = train_mnist.build_subset(
+                    te_imgs, te_lbls, te_rows, te_cols, s_test_limit
+                )
+                build_network_fn = lambda: train_mnist.build_network(backend_module)
+            elif dataset_choice == "pneumonia":
+                # Loader unifie. balance="none" -> None pour PneumoniaDataset.
+                bal: str | None = None if pneumonia_balance == "none" else pneumonia_balance
+                tr_dataset, tr_targets, _ = train_cnn.load_pneumonia_split(
+                    "train",
+                    image_size=pneumonia_image_size,
+                    n_classes=2,
+                    augment=pneumonia_augment,
+                    balance=bal,
+                    limit=None,  # epoch_limit slice apres
+                    seed=42,
+                    verbose=False,
+                )
+                te_dataset, _, te_raw = train_cnn.load_pneumonia_split(
+                    "test",
+                    image_size=pneumonia_image_size,
+                    n_classes=2,
+                    augment=False,  # jamais d'aug sur test
+                    balance=None,
+                    limit=s_test_limit,
+                    seed=42,
+                    verbose=False,
+                )
+                build_network_fn = lambda: train_cnn.build_pneumonia_network(
+                    backend_module, image_size=pneumonia_image_size, n_classes=2,
+                )
+            else:
+                raise ValueError(f"dataset inconnu : {dataset_choice}")
+
             probe_count = min(len(te_dataset), PROBE_MAX_SAMPLES)
             probe_dataset = te_dataset[:probe_count]
             probe_labels = te_raw[:probe_count]
 
-            network = self._network if (resuming and self._network is not None) else train_mnist.build_network(backend_module)
+            network = self._network if (resuming and self._network is not None) else build_network_fn()
             remaining_epochs = max(total_epochs - start_epoch, 0)
 
             for ep_offset in range(remaining_epochs):
