@@ -1,8 +1,8 @@
 """Loader unifié pour le dataset chest_Xray.
 
-À implémenter dans EPIC 1 / EPIC 2. Doit remplacer :
-- ``conception/utils/data_loader.py``     (DataLoader, baseline)
-- ``conception/utils/image_processor.py`` (ImageProcessor, MLP)
+Doit remplacer :
+- ``src/dataset/_legacy_data_loader.py``     (DataLoader, baseline)
+- ``src/dataset/_legacy_image_processor.py`` (ImageProcessor, MLP)
 
 API cible :
 
@@ -17,4 +17,4 @@ API cible :
     )
 """
 
-raise NotImplementedError("loader unifié — à implémenter dans EPIC 1/2")
+raise NotImplementedError("loader unifié — à implémenter")

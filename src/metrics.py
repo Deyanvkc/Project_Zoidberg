@@ -1,6 +1,6 @@
 """Métriques d'évaluation pour la classification binaire et multi-classes.
 
-À implémenter dans EPIC 6 (chemin critique).
+À implémenter — chantier prioritaire.
 
 API cible :
 
@@ -19,4 +19,4 @@ API cible :
 Toutes les métriques codées **à la main** (cohérent avec la contrainte from-scratch).
 """
 
-raise NotImplementedError("metrics — à implémenter dans EPIC 6")
+raise NotImplementedError("metrics — à implémenter")

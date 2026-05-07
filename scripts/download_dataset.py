@@ -1,6 +1,6 @@
 """Téléchargement automatisé du dataset Chest X-Ray Pneumonia (Kaggle).
 
-À implémenter dans EPIC 1. Usage cible :
+À implémenter. Usage cible :
 
     python scripts/download_dataset.py [--dest data/chest_Xray]
 
@@ -12,4 +12,4 @@ Le script doit :
 5. Logger un résumé (nombre d'images par classe et par split)
 """
 
-raise NotImplementedError("download_dataset — à implémenter dans EPIC 1")
+raise NotImplementedError("download_dataset — à implémenter")

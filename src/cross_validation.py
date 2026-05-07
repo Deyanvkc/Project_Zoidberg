@@ -1,6 +1,6 @@
 """K-Fold Cross-Validation stratifiée + utilitaire ``run_cv``.
 
-À implémenter dans EPIC 6 (chemin critique).
+À implémenter — chantier prioritaire.
 
 API cible :
 
@@ -11,4 +11,4 @@ API cible :
     # agg   = {"accuracy_mean": ..., "accuracy_std": ..., ...}
 """
 
-raise NotImplementedError("cross_validation — à implémenter dans EPIC 6")
+raise NotImplementedError("cross_validation — à implémenter")

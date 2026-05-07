@@ -1,6 +1,6 @@
 """Splits stratifiés train / val / test + génération de folds K-Fold.
 
-À implémenter dans EPIC 2 / EPIC 6. API cible :
+À implémenter. API cible :
 
     from src.dataset.splits import stratified_train_test_split, stratified_k_fold
 
@@ -10,4 +10,4 @@
         ...
 """
 
-raise NotImplementedError("splits — à implémenter dans EPIC 2/6")
+raise NotImplementedError("splits — à implémenter")

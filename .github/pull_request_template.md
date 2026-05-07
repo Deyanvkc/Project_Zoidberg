@@ -5,7 +5,7 @@ Branche cible : integration/unified (sauf hotfix).
 
 ## Contexte
 
-<!-- Quel EPIC / sous-tâche ? Lien vers l'issue si applicable. -->
+<!-- Pourquoi cette PR ? Quel problème elle résout, ou quelle feature elle ajoute. Lien vers l'issue si applicable. -->
 
 ## Changements
 
@@ -30,7 +30,7 @@ Branche cible : integration/unified (sauf hotfix).
 - [ ] Les nouveaux fichiers sont sous `src/` ou `scripts/` selon la convention
 - [ ] Pas de secrets ni de gros fichiers binaires committés
 - [ ] Commentaires en français
-- [ ] Documentation mise à jour si l'API ou le comportement change (RECAP.md, TODO.md, DONE.md)
+- [ ] Documentation mise à jour si l'API ou le comportement change
 
 ## Tests effectués
 

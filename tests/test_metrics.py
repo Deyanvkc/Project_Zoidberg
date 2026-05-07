@@ -1,6 +1,6 @@
 """Tests unitaires pour ``src.metrics``.
 
-À compléter dans EPIC 6. Cas à couvrir :
+À compléter quand le module ``src.metrics`` sera implémenté. Cas à couvrir :
 - ``accuracy`` sur cas trivial
 - ``confusion_matrix`` avec dataset équilibré et déséquilibré
 - ``precision_recall_f1`` sur cas connu (vérifier vs sklearn manuellement)
@@ -11,6 +11,6 @@
 import pytest
 
 
-@pytest.mark.skip(reason="src.metrics pas encore implémenté — voir EPIC 6")
+@pytest.mark.skip(reason="src.metrics pas encore implémenté")
 def test_metrics_placeholder():
     pass

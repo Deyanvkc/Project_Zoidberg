@@ -1,6 +1,6 @@
 """Comparaison des 3 algorithmes via K-Fold stratifiée.
 
-À implémenter dans EPIC 6 (chemin critique). Usage cible :
+À implémenter — chantier critique. Usage cible :
 
     python scripts/compare_algos.py --k 5 --seed 42
 
@@ -13,4 +13,4 @@ Le script doit :
 4. Sauvegarder les résultats dans ``experiments/<timestamp>/comparison.json``
 """
 
-raise NotImplementedError("compare_algos — à implémenter dans EPIC 6")
+raise NotImplementedError("compare_algos — à implémenter")

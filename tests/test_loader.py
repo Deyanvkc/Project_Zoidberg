@@ -1,6 +1,6 @@
 """Tests du loader unifié ``src.dataset.loader``.
 
-À compléter dans EPIC 1 / EPIC 2. Cas à couvrir :
+À compléter quand le loader sera implémenté. Cas à couvrir :
 - Chargement en mode ``flat``  (vecteur 1D pour LR/MLP)
 - Chargement en mode ``tensor3d``  (1, H, W) pour CNN
 - ``image_size`` paramétrable (32, 64, 128)
@@ -12,6 +12,6 @@
 import pytest
 
 
-@pytest.mark.skip(reason="src.dataset.loader pas encore implémenté — voir EPIC 1/2")
+@pytest.mark.skip(reason="src.dataset.loader pas encore implémenté")
 def test_loader_placeholder():
     pass

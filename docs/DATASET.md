@@ -1,6 +1,6 @@
 # Dataset — Chest X-Ray Pneumonia
 
-> Ce document sera complété par **EPIC 1** (EDA + acquisition automatisée).
+> Document à compléter avec l'analyse exploratoire du dataset.
 
 ## Source
 
@@ -8,7 +8,7 @@ Dataset Kaggle « Chest X-Ray Images (Pneumonia) ».
 
 ## Procédure d'obtention
 
-À compléter — voir `scripts/download_dataset.py` (EPIC 1).
+À compléter — voir `scripts/download_dataset.py`.
 
 ## Structure attendue
 
@@ -25,7 +25,7 @@ data/chest_Xray/
     └── PNEUMONIA/
 ```
 
-## Statistiques (à mesurer dans EPIC 1)
+## Statistiques à mesurer
 
 - Nombre d'images par classe et par split
 - Distribution des dimensions originales
@@ -34,4 +34,4 @@ data/chest_Xray/
 
 ## Stratégie de preprocessing
 
-À documenter — voir aussi `RECAP.md` § 3 et `notebooks/01_eda_pneumonia.ipynb`.
+À documenter — voir aussi `notebooks/01_eda_pneumonia.ipynb`.

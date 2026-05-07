@@ -5,5 +5,5 @@ Ces scripts continuent de fonctionner pendant la phase de migration vers
 ``src.models.mlp`` ainsi qu'aux helpers ``src._legacy.*`` et
 ``src.dataset._legacy_*``.
 
-EPIC 2/3 remplacera ces scripts par des CLI wrappers dans ``scripts/``.
+À terme, ces scripts seront remplacés par les CLI wrappers de ``scripts/``.
 """

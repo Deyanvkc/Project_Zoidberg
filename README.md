@@ -2,19 +2,19 @@
 
 Comparaison **from-scratch** de trois algorithmes de classification (Régression Logistique, MLP, CNN) sur le dataset Chest X-Ray Pneumonia, avec tableau de bord web pour piloter l'entraînement, l'évaluation et la prédiction.
 
-> ⚠️ **État actuel** : le CNN tourne pour l'instant sur **MNIST** (28×28, 10 classes) en validation rapide. Le portage sur `chest_Xray` est l'EPIC 1 (chemin critique). La régression logistique et le MLP, eux, sont déjà branchés sur `chest_Xray` (résultats 73 % et 82 % d'accuracy).
+> ⚠️ **État actuel** : le CNN tourne pour l'instant sur **MNIST** (28×28, 10 classes) en validation rapide. Le portage sur `chest_Xray` est le prochain chantier prioritaire. La régression logistique et le MLP, eux, sont déjà branchés sur `chest_Xray` (résultats 73 % et 82 % d'accuracy).
 
 ## Documentation projet
 
 | Fichier | Rôle |
 |---|---|
-| [`EXECUTION_PLAN.md`](./EXECUTION_PLAN.md) | Plan structuré par EPICs, depuis l'unification jusqu'à la soutenance |
+| [`EXECUTION_PLAN.md`](./EXECUTION_PLAN.md) | Plan d'exécution — chantiers ordonnés jusqu'à la soutenance |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Design du dashboard (rebuild Gradio → React/FastAPI) |
-| [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (à compléter — EPIC 1) |
-| [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des 3 algos (à compléter — EPIC 7) |
+| [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (à compléter) |
+| [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des 3 algos (à compléter) |
 | [`docs/decisions/`](./docs/decisions/) | Architecture Decision Records (ADRs) |
 
-## Structure du dépôt (cible EPIC 0)
+## Structure du dépôt
 
 ```
 zoidberg-2.0/
@@ -22,16 +22,16 @@ zoidberg-2.0/
 │   ├── dataset/                      # loader, augmentation, balancing, splits
 │   ├── models/                       # baseline, mlp, cnn, hierarchical
 │   ├── _legacy/                      # math_utils, model_manager (à fusionner)
-│   ├── metrics.py                    # accuracy, recall, F1, ROC-AUC (EPIC 6)
-│   ├── cross_validation.py           # K-Fold stratifié (EPIC 6)
-│   ├── persistence.py                # save/load unifié (EPIC 2/3)
-│   └── viz.py                        # plots (EPIC 6/9)
+│   ├── metrics.py                    # accuracy, recall, F1, ROC-AUC
+│   ├── cross_validation.py           # K-Fold stratifié
+│   ├── persistence.py                # save/load unifié
+│   └── viz.py                        # plots
 ├── apps/
 │   ├── api/                          # FastAPI backend
 │   └── web/                          # React frontend
-├── notebooks/                        # 9 notebooks (EPIC 1, 2, 4, 6, 7, 9)
+├── notebooks/                        # 9 notebooks pédagogiques
 ├── scripts/                          # CLI wrappers (download, train, compare, report)
-├── tests/                            # pytest stubs
+├── tests/                            # pytest
 ├── docs/                             # DATASET, ALGORITHMS, decisions/ (ADRs)
 ├── data/                             # gitignored (chest_Xray, mnist)
 ├── checkpoints/                      # modèles entraînés (format unifié à venir)
@@ -53,7 +53,7 @@ Tout nouveau travail part de `integration/unified` et y revient via Pull Request
 | `docs/` | Documentation pure | `docs/algorithms-md` |
 | `experiment/` | Expérimentation jetable | `experiment/pca-100-components` |
 
-Règle d'or : **une branche = un EPIC ou une sous-tâche d'EPIC.** Pas de branches qui vivent 3 semaines.
+Règle d'or : **une branche = un chantier ou une sous-tâche.** Pas de branches qui vivent 3 semaines.
 
 Les branches `archive/*` (tags) conservent l'historique des branches obsolètes pré-unification (`main`, `mlp_and_baseline`, `baseline/training_pneumonia`, `mlp/training_pneumonia`, `cnn/architecture_setup`, `cnn/numba`, `cnn/training_pneumonia`).
 

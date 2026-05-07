@@ -1,4 +1,4 @@
-"""Modules legacy en attente de refactor (EPIC 2/3).
+"""Modules legacy en attente de refactor.
 
 Contenu hérité tel quel de ``conception/utils/``, conservé ici pour que les
 scripts legacy (``conception/baseline_fs/trainer.py``, etc.) continuent

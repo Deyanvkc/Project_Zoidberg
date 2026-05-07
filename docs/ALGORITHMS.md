@@ -1,7 +1,7 @@
 # Algorithmes — vue pédagogique
 
-> Ce document sera complété par **EPIC 7**. Vue ML pédagogique sur les
-> trois algorithmes du projet, avec schémas et formules.
+> Vue pédagogique sur les trois algorithmes du projet, avec schémas et formules.
+> Document à étoffer au fur et à mesure des notebooks.
 
 ## 1. Régression Logistique (baseline)
 
@@ -20,8 +20,6 @@
 | Critère | Régression Logistique | MLP | CNN |
 |---|---|---|---|
 | Capacité | Linéaire | Non-linéaire | Non-linéaire + invariance translation |
-| Paramètres | ~4 K | ~66 K | ~À calculer selon archi |
+| Paramètres | ~4 K | ~66 K | À calculer selon archi |
 | Coût d'entraînement | Faible | Moyen | Élevé (justifie GPU) |
 | Adapté aux images ? | ❌ | 🟡 | ✅ |
-
-Voir aussi `RECAP.md` § 3 pour la version technique détaillée.

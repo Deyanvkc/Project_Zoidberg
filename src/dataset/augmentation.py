@@ -1,6 +1,6 @@
 """Augmentations cohérentes médicalement.
 
-À implémenter dans EPIC 2. Augmentations à fournir :
+À implémenter. Augmentations à fournir :
 - petites rotations (±5°)
 - petites translations (±5 pixels)
 - variation de luminosité / contraste
@@ -10,4 +10,4 @@
 - miroir vertical (jamais cohérent)
 """
 
-raise NotImplementedError("augmentations — à implémenter dans EPIC 2")
+raise NotImplementedError("augmentations — à implémenter")
