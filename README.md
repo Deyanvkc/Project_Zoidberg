@@ -8,7 +8,6 @@ Comparaison **from-scratch** de trois algorithmes de classification (Régression
 
 | Fichier | Rôle |
 |---|---|
-| [`EXECUTION_PLAN.md`](./EXECUTION_PLAN.md) | Plan d'exécution — chantiers ordonnés jusqu'à la soutenance |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Design du dashboard (rebuild Gradio → React/FastAPI) |
 | [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (à compléter) |
 | [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des 3 algos (à compléter) |
