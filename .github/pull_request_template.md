@@ -1,6 +1,6 @@
 <!--
 Merci de remplir cette template avant de demander une review.
-Branche cible : integration/unified (sauf hotfix).
+Branche cible : develop (sauf hotfix).
 -->
 
 ## Contexte

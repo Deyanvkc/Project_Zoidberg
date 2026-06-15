@@ -27,8 +27,8 @@ export function DashboardPage() {
         <header id="overview" className="scroll-mt-28 rounded-xl border border-border bg-card p-5 shadow-soft">
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">MNIST Workbench</p>
-              <h1 className="text-2xl font-bold tracking-tight md:text-3xl">CNN Dashboard</h1>
+              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Pneumonia Detection Lab</p>
+              <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Chest X-Ray Classifier</h1>
               <p className="max-w-2xl text-sm text-muted-foreground md:text-base">
                 React + shadcn/ui + Tailwind rebuild with feature-based architecture and live backend events.
               </p>

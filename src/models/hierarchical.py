@@ -141,6 +141,31 @@ class HierarchicalClassifier:
         """Index 0 (NORMAL) / 1 (VIRUS) / 2 (BACTERIA) — pratique pour les metriques."""
         return _argmax(self.predict_proba(x))
 
+    def evaluate(self, X, y, class_names: list[str] | None = None) -> dict:
+        """Evalue la cascade sur (X, y) et retourne un classification_report complet.
+
+        Sortie 3 classes : NORMAL / PNEUMONIA-VIRUS / PNEUMONIA-BACTERIA.
+
+        Args:
+            X: liste de tenseurs (1, H, W) attendue par les CNN sous-jacents.
+            y: labels entiers 0/1/2 selon la convention CLASS_INDEX.
+            class_names: noms a afficher (defaut : noms de CLASS_INDEX).
+
+        Returns:
+            Dict produit par ``src.metrics.classification_report``. Le champ
+            ``roc_auc`` est ``None`` (multi-classes — pas defini sans une OvR
+            explicite, qui n'est pas implementee ici).
+        """
+        from src.metrics import classification_report
+
+        if class_names is None:
+            class_names = [INDEX_CLASS[i] for i in range(3)]
+
+        y_pred = [self.predict_class_index(x) for x in X]
+        return classification_report(
+            y, y_pred, n_classes=3, class_names=class_names,
+        )
+
     # --- Serialisation -------------------------------------------------
 
     SCHEMA_VERSION = 1
