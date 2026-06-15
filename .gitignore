@@ -148,6 +148,11 @@ reports/
 predictions.csv
 artifacts/
 
+# Trained model binaries and dataset archives (defense-in-depth: never commit)
+*.joblib
+*.pth
+*.zip
+
 # Common IDEs
 .vscode/
 .idea/

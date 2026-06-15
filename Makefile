@@ -1,4 +1,4 @@
-.PHONY: help install pipeline pipeline-quick pipeline-classical train-classical train-dl dashboard clean
+.PHONY: help install pipeline pipeline-quick pipeline-classical train-classical train-dl dashboard gradio clean
 
 # Logic to determine python/streamlit/ruff paths
 # Always prefer local .venv if it exists
@@ -85,6 +85,11 @@ dashboard:
 	@echo "Ensure you have trained a model or are training one."
 	@echo ""
 	$(STREAMLIT) run scripts/viz/dashboard.py
+
+gradio:
+	@echo "Starting Gradio demo at http://localhost:7860 ..."
+	@echo "Requires a trained classical model (make train-classical)."
+	$(PYTHON) scripts/viz/gradio_app.py
 
 
 test:

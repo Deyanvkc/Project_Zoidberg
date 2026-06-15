@@ -19,6 +19,9 @@ plotly>=5.18.0
 # Dashboard
 streamlit>=1.29.0
 
+# Web demo (classical model inference UI)
+gradio>=4.0.0
+
 # Image Processing
 Pillow>=10.0.0
 opencv-python>=4.8.0
