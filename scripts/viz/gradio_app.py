@@ -19,7 +19,6 @@ from pathlib import Path
 import cv2
 import gradio as gr
 import joblib
-import numpy as np
 
 # Add project root to path so `src` imports work when run as a script.
 PROJECT_ROOT = Path(__file__).parent.parent.parent
