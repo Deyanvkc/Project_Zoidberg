@@ -1,5 +1,5 @@
 data/*
-dataset/chest_Xray/*
+src/dataset/chest_Xray/*
 checkpoints/*
 __pycache__
 apps/web/node_modules/
