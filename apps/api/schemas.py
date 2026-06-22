@@ -6,8 +6,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-BackendChoice = Literal["auto", "python", "numba"]
-TrainBackendChoice = Literal["python", "numba"]
+BackendChoice = Literal["auto", "python", "numpy", "numba"]
+TrainBackendChoice = Literal["python", "numpy", "numba", "gpu"]
 TrainingStatus = Literal["idle", "running", "paused", "stopped", "completed", "error"]
 DatasetChoice = Literal["mnist", "pneumonia"]
 
@@ -87,7 +87,7 @@ class AvgMetrics(BaseModel):
 
 class EvaluateResponse(BaseModel):
     model_path: str
-    backend: Literal["python", "numba"]
+    backend: Literal["python", "numpy", "numba"]
     samples: int
     accuracy: float
     per_class: list[PerClassResult]
@@ -114,7 +114,7 @@ class PredictionItem(BaseModel):
 
 
 class PredictResponse(BaseModel):
-    backend: Literal["python", "numba"]
+    backend: Literal["python", "numpy", "numba"]
     predicted_digit: int
     top_k: list[PredictionItem]
     probabilities: list[float]

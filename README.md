@@ -13,6 +13,7 @@ Comparaison **from-scratch** de plusieurs algorithmes de classification (Régres
 | [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (volumes, déséquilibre, splits) |
 | [`docs/DATA_AUGMENTATION.md`](./docs/DATA_AUGMENTATION.md) | Variation des données + catalogue d'augmentations (issue #43) |
 | [`docs/METRICS.md`](./docs/METRICS.md) | Métriques & justification du ROC-AUC (issue #26) |
+| [`docs/PERFORMANCE.md`](./docs/PERFORMANCE.md) | Backends d'entraînement (python / numpy / batché / GPU) — jusqu'à ~130 000× |
 | [`docs/REPORT.html`](./docs/REPORT.html) | **Rapport technique autoportant** (généré, issue #23) |
 | [`docs/presentation/slides.md`](./docs/presentation/slides.md) | Deck de soutenance → `slides.pptx` via pandoc (issue #25) |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Design du dashboard (rebuild Gradio → React/FastAPI) |

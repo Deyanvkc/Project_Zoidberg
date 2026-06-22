@@ -53,7 +53,7 @@ interface TrainSectionProps {
 const FORM_STORAGE_KEY = "pneumonia-lab:train-form";
 
 const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
-    backend: "python",
+    backend: "gpu",
     dataset: "pneumonia",
     epochs: 2,
     learning_rate: 0.001,
@@ -207,14 +207,16 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, dataset: event.target.value as "mnist" | "pneumonia" }))}
                         />
                     </Field>
-                    <Field label="Backend" hint="Python runs on the CPU using pure Python/NumPy — safe and portable. Numba compiles the inner loops to CUDA GPU kernels for a large speed-up, but requires a compatible NVIDIA GPU and the numba package.">
+                    <Field label="Backend" hint="GPU is the batched float32 backend on your NVIDIA card (CuPy) — by far the fastest (~7000 img/s); streams progress per-epoch. NumPy is the same maths vectorised on the CPU (~100x+ over pure Python, no GPU). Python is pure-Python loops — portable but slow. Numba compiles to CUDA kernels (needs the numba package). GPU falls back to CPU if CuPy isn't installed.">
                         <Select
                             value={form.backend}
                             options={[
-                                { value: "python", label: "Python (CPU)" },
+                                { value: "gpu", label: "GPU (CUDA, fastest)" },
+                                { value: "numpy", label: "NumPy (CPU, fast)" },
+                                { value: "python", label: "Python (CPU, slow)" },
                                 { value: "numba", label: "Numba (CUDA)" },
                             ]}
-                            onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numba" }))}
+                            onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numpy" | "numba" | "gpu" }))}
                         />
                     </Field>
                     <Field label="Epochs" hint="Number of full passes over the training pool. More epochs give the network more time to converge, but too many can cause over-fitting. Watch the test accuracy curve — stop when it plateaus or starts to drop.">

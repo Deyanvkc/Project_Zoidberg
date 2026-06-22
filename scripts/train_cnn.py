@@ -205,7 +205,7 @@ def train_pneumonia(
         (network, test_accuracy)
     """
     random.seed(seed)
-    backend = train_mnist.load_backend(use_numba=(backend_name == "numba"))
+    backend = train_mnist.load_backend(backend=backend_name)
 
     print(
         f"[setup] backend={backend['name']} image_size={image_size} "
@@ -312,7 +312,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--image-size", type=int, default=64)
     p.add_argument("--n-classes", type=int, default=2, choices=[2, 3])
-    p.add_argument("--backend", choices=["python", "numba"], default="python")
+    p.add_argument("--backend", choices=["python", "numpy", "numba"], default="python")
     p.add_argument("--augment", action="store_true",
                    help="active le pipeline d'augmentation par defaut.")
     p.add_argument("--balance", choices=["oversample", "undersample", "class_weight"], default=None)
