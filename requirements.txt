@@ -4,7 +4,10 @@ pandas>=2.0.0
 scipy>=1.11.0
 
 # Machine Learning
-scikit-learn>=1.3.0
+# Pinned: the bundled svm_best.joblib was serialized with scikit-learn 1.8.0;
+# a newer version triggers InconsistentVersionWarning on unpickle and risks
+# silent behavior drift. Bump only alongside retraining the bundle.
+scikit-learn==1.8.0
 scikit-image>=0.21.0
 
 # Deep Learning
