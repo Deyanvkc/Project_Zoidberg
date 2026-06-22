@@ -11,6 +11,10 @@ Comparaison **from-scratch** de plusieurs algorithmes de classification (Régres
 | [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) | Convention de branches et workflow de PR |
 | [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des algorithmes (math + intuition) |
 | [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (volumes, déséquilibre, splits) |
+| [`docs/DATA_AUGMENTATION.md`](./docs/DATA_AUGMENTATION.md) | Variation des données + catalogue d'augmentations (issue #43) |
+| [`docs/METRICS.md`](./docs/METRICS.md) | Métriques & justification du ROC-AUC (issue #26) |
+| [`docs/REPORT.html`](./docs/REPORT.html) | **Rapport technique autoportant** (généré, issue #23) |
+| [`docs/presentation/slides.md`](./docs/presentation/slides.md) | Deck de soutenance → `slides.pptx` via pandoc (issue #25) |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Design du dashboard (rebuild Gradio → React/FastAPI) |
 | [`docs/decisions/`](./docs/decisions/) | Architecture Decision Records (ADRs) |
 
@@ -48,7 +52,7 @@ Pour les commandes du quotidien (entraîner, évaluer, comparer), voir [`docs/US
 zoidberg-2.0/
 ├── src/                              # cœur du code réutilisable
 │   ├── dataset/                      # loader, augmentation, balancing, splits
-│   ├── models/                       # baseline, mlp, cnn, hierarchical
+│   ├── models/                       # baseline, mlp, cnn, hierarchical, som
 │   ├── _legacy/                      # math_utils, model_manager (à fusionner)
 │   ├── metrics.py                    # accuracy, recall, F1, ROC-AUC
 │   ├── cross_validation.py           # K-Fold stratifié
@@ -57,8 +61,8 @@ zoidberg-2.0/
 ├── apps/
 │   ├── api/                          # FastAPI backend
 │   └── web/                          # React frontend
-├── notebooks/                        # 9 notebooks pédagogiques
-├── scripts/                          # CLI wrappers (download, train, compare, report)
+├── notebooks/                        # 12 notebooks pédagogiques (01–12)
+├── scripts/                          # CLI wrappers (download, train, compare, report, benchmark)
 ├── tests/                            # pytest
 ├── docs/                             # DATASET, ALGORITHMS, decisions/ (ADRs)
 ├── data/                             # gitignored (chest_Xray, mnist)
