@@ -17,7 +17,7 @@ import train_mnist
 from model_io import load_model
 
 
-SUPPORTED_BACKENDS = {"auto", "python", "numba"}
+SUPPORTED_BACKENDS = {"auto", "python", "numpy", "numba"}
 
 _MODEL_STATE = {
     "network": None,
@@ -35,7 +35,16 @@ def normalize_model_path(model_path: str) -> str:
 
 def backend_from_network(network) -> str:
     module_name = network.__class__.__module__
-    return "numba" if module_name.startswith("cnn.numba") else "python"
+    if module_name.startswith("cnn.numba"):
+        return "numba"
+    # NeuralNetwork est partagé entre python et numpy : on regarde les couches.
+    for layer in getattr(network, "layers", []):
+        layer_module = layer.__class__.__module__
+        if "np_backend" in layer_module:
+            return "numpy"
+        if "numba" in layer_module:
+            return "numba"
+    return "python"
 
 
 def clear_model_cache() -> None:

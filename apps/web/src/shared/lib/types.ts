@@ -45,7 +45,7 @@ export interface CheckpointsResponse {
 
 export interface EvaluateResponse {
     model_path: string;
-    backend: "python" | "numba";
+    backend: "python" | "numpy" | "numba";
     samples: number;
     accuracy: number;
     per_class: Array<{
@@ -57,7 +57,7 @@ export interface EvaluateResponse {
 }
 
 export interface PredictResponse {
-    backend: "python" | "numba";
+    backend: "python" | "numpy" | "numba";
     predicted_digit: number;
     top_k: Array<{
         digit: number;

@@ -562,8 +562,8 @@ class TrainingManager:
             return False
 
         try:
-            flags = {"use_numba": s_backend == "numba"}
-            backend_module = train_mnist.load_backend(**flags)
+            # s_backend ∈ {"python", "numpy", "numba"} — load_backend route les 3.
+            backend_module = train_mnist.load_backend(backend=s_backend)
 
             if dataset_choice == "mnist":
                 data_dir = REPO_ROOT / "data" / "mnist"

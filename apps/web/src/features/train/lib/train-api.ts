@@ -5,7 +5,7 @@ export type DatasetChoice = "mnist" | "pneumonia";
 export type BalanceStrategy = "none" | "oversample" | "undersample" | "class_weight";
 
 export interface StartTrainingPayload {
-    backend: "python" | "numba";
+    backend: "python" | "numpy" | "numba";
     /** Choix du dataset cible — pneumonia utilise data/chest_xray/, mnist utilise data/mnist/. */
     dataset: DatasetChoice;
     epochs: number;

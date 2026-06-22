@@ -53,7 +53,7 @@ interface TrainSectionProps {
 const FORM_STORAGE_KEY = "pneumonia-lab:train-form";
 
 const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
-    backend: "python",
+    backend: "numpy",
     dataset: "pneumonia",
     epochs: 2,
     learning_rate: 0.001,
@@ -207,14 +207,15 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, dataset: event.target.value as "mnist" | "pneumonia" }))}
                         />
                     </Field>
-                    <Field label="Backend" hint="Python runs on the CPU using pure Python/NumPy — safe and portable. Numba compiles the inner loops to CUDA GPU kernels for a large speed-up, but requires a compatible NVIDIA GPU and the numba package.">
+                    <Field label="Backend" hint="Python is pure-Python loops on the CPU — portable but slow. NumPy is the same maths vectorised with NumPy/BLAS: ~100x+ faster on the CPU, no GPU needed (recommended). Numba compiles to CUDA GPU kernels for the largest speed-up, but needs a compatible NVIDIA GPU and the numba package.">
                         <Select
                             value={form.backend}
                             options={[
-                                { value: "python", label: "Python (CPU)" },
+                                { value: "numpy", label: "NumPy (CPU, fast)" },
+                                { value: "python", label: "Python (CPU, slow)" },
                                 { value: "numba", label: "Numba (CUDA)" },
                             ]}
-                            onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numba" }))}
+                            onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numpy" | "numba" }))}
                         />
                     </Field>
                     <Field label="Epochs" hint="Number of full passes over the training pool. More epochs give the network more time to converge, but too many can cause over-fitting. Watch the test accuracy curve — stop when it plateaus or starts to drop.">
