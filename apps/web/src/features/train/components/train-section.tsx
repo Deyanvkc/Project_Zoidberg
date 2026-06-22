@@ -70,6 +70,7 @@ const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     pneumonia_augment: false,
     pneumonia_balance: "none",
     pneumonia_image_size: 64,
+    pneumonia_n_classes: 2,
 };
 
 function loadForm(): Omit<StartTrainingPayload, "save_base_path"> {
@@ -341,6 +342,16 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                     Activée
                                 </label>
                             </Field>
+                            <Field label="Classes" hint="2 classes = NORMAL vs PNEUMONIA (binaire). 3 classes = NORMAL vs PNEUMONIA virale vs PNEUMONIA bactérienne — tâche plus fine (le sous-typage viral/bactérien est plus difficile). Backend GPU uniquement pour l'instant.">
+                                <Select
+                                    value={String(form.pneumonia_n_classes)}
+                                    options={[
+                                        { value: "2", label: "NORMAL vs PNEUMONIA" },
+                                        { value: "3", label: "NORMAL vs VIRALE vs BACTÉRIENNE" },
+                                    ]}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_n_classes: Number(event.target.value) === 3 ? 3 : 2 }))}
+                                />
+                            </Field>
                         </div>
                     </div>
                 )}
@@ -532,7 +543,13 @@ function TrainingSamples({ samples }: { samples: { image: string; label: string 
                             style={{ imageRendering: "pixelated" }}
                         />
                         <figcaption
-                            className={`text-[10px] font-medium ${s.label === "NORMAL" ? "text-emerald-600" : "text-rose-600"}`}
+                            className={`text-[10px] font-medium ${
+                                s.label === "NORMAL"
+                                    ? "text-emerald-600"
+                                    : s.label === "VIRUS"
+                                        ? "text-amber-600"
+                                        : "text-rose-600"
+                            }`}
                         >
                             {s.label}
                         </figcaption>

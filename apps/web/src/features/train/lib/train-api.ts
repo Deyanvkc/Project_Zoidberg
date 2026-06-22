@@ -26,6 +26,8 @@ export interface StartTrainingPayload {
     pneumonia_augment: boolean;
     pneumonia_balance: BalanceStrategy;
     pneumonia_image_size: number;
+    /** 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRALE vs BACTÉRIENNE (backend gpu) */
+    pneumonia_n_classes: 2 | 3;
 }
 
 export function getTrainingState() {

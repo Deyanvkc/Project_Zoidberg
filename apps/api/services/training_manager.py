@@ -267,7 +267,7 @@ class TrainingManager:
         self._session["progress_pct"] = pct
 
     def _run_fast_gpu_training(self, *, dataset_choice, image_size, augment, balance,
-                               total_epochs, batch_size, train_limit, test_limit,
+                               n_classes, total_epochs, batch_size, train_limit, test_limit,
                                learning_rate, lr_decay, save_path) -> None:
         """Entraînement batché (GPU/CuPy ou CPU) via FastConvNet, streamé par epoch.
 
@@ -306,8 +306,11 @@ class TrainingManager:
                      if (REPO_ROOT / "data" / n).exists()), None)
         if data is None:
             raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
-        Xtr, ytr = _load_split(data / "train", image_size, 2, train_limit, augment, bal, 42)
-        Xte, yte = _load_split(data / "test", image_size, 2, test_limit, False, None, 42)
+        Xtr, ytr = _load_split(data / "train", image_size, n_classes, train_limit, augment, bal, 42)
+        Xte, yte = _load_split(data / "test", image_size, n_classes, test_limit, False, None, 42)
+
+        label_names = ({0: "NORMAL", 1: "PNEUMONIA"} if n_classes == 2
+                       else {0: "NORMAL", 1: "VIRUS", 2: "BACTERIA"})
 
         # Échantillon d'images affichées dans l'UI (ce sur quoi le modèle s'entraîne)
         try:
@@ -316,7 +319,10 @@ class TrainingManager:
 
             from PIL import Image as _Image
 
-            picks = list(_np.where(ytr == 0)[0][:4]) + list(_np.where(ytr == 1)[0][:4])
+            per_class = max(1, 9 // n_classes)
+            picks = []
+            for c in range(n_classes):
+                picks += list(_np.where(ytr == c)[0][:per_class])
             samples = []
             for i in picks:
                 arr = (_np.clip(Xtr[int(i), 0], 0.0, 1.0) * 255).astype("uint8")
@@ -324,19 +330,21 @@ class TrainingManager:
                 _Image.fromarray(arr, "L").save(buf, format="PNG")
                 samples.append({
                     "image": "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode(),
-                    "label": "NORMAL" if int(ytr[int(i)]) == 0 else "PNEUMONIA",
+                    "label": label_names.get(int(ytr[int(i)]), "?"),
                 })
             with self._lock:
                 self._session["sample_images"] = samples
         except Exception:
             pass  # l'aperçu est cosmétique — ne jamais faire échouer l'entraînement
 
-        net = build_fast_pneumonia_net(image_size, 2, device="gpu")
+        net = build_fast_pneumonia_net(image_size, n_classes, device="gpu")
         device = getattr(net, "device", "cpu")
         with self._lock:
             self._set_status_locked("running", f"Entraînement ({device})")
         _flog(f"[fast] train={tuple(Xtr.shape)} test={tuple(Xte.shape)} device={device} — go")
 
+        best_acc = -1.0
+        saved_best = False
         for ep in range(total_epochs):
             if self._stop_flag and self._stop_flag.is_set():
                 break
@@ -359,19 +367,29 @@ class TrainingManager:
                 self._session["progress_pct"] = int((ep + 1) / max(total_epochs, 1) * 100)
             _flog(f"[epoch {ep + 1}/{total_epochs}] loss={loss:.4f} "
                   f"test_acc={acc * 100:.2f}% ({speed:.0f} img/s, {device})")
+
+            # On sauvegarde le **meilleur** modèle (pas le dernier) : on n'écrase
+            # le checkpoint que lorsque la test accuracy s'améliore.
+            if save_path and acc > best_acc:
+                best_acc = acc
+                net.save(save_path)
+                saved_best = True
+                _flog(f"[best] epoch {ep + 1} test_acc={acc * 100:.2f}% — meilleur, sauvegardé")
             self._emit("epoch_end", data={"epoch": ep})
 
         stopped = bool(self._stop_flag and self._stop_flag.is_set())
         with self._lock:
             if save_path:
-                net.save(save_path)
-                self._append_log_locked(
-                    f"[{'stopped' if stopped else 'done'}] saved {save_path}.json")
-                try:  # recharge en backend par-image pour Evaluate/Predict
+                if not saved_best:  # arrêt avant qu'une epoch ne se termine
+                    net.save(save_path)
+                try:  # recharge le MEILLEUR checkpoint pour Evaluate/Predict
                     pi = load_model(save_path)
                     set_model_cache(pi, save_path, backend_from_network(pi))
                 except Exception:
                     clear_model_cache()
+                self._append_log_locked(
+                    f"[{'stopped' if stopped else 'done'}] meilleur test_acc="
+                    f"{max(best_acc, 0) * 100:.2f}% sauvegardé -> {save_path}.json")
             if not stopped:
                 self._session["progress_pct"] = 100
             self._set_status_locked(
@@ -400,6 +418,7 @@ class TrainingManager:
             pneumonia_augment = bool(payload.get("pneumonia_augment", False))
             pneumonia_balance = str(payload.get("pneumonia_balance", "none"))
             pneumonia_image_size = int(payload.get("pneumonia_image_size", 64))
+            pneumonia_n_classes = int(payload.get("pneumonia_n_classes", 2))
 
             resuming = False
             start_epoch = 0
@@ -682,6 +701,7 @@ class TrainingManager:
                 self._run_fast_gpu_training(
                     dataset_choice=dataset_choice, image_size=pneumonia_image_size,
                     augment=pneumonia_augment, balance=pneumonia_balance,
+                    n_classes=pneumonia_n_classes,
                     total_epochs=total_epochs, batch_size=s_batch_size,
                     train_limit=s_train_limit, test_limit=s_test_limit,
                     learning_rate=s_lr, lr_decay=s_lr_decay, save_path=s_save_path,

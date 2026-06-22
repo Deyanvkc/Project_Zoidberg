@@ -32,6 +32,8 @@ class TrainStartRequest(BaseModel):
     pneumonia_augment: bool = False
     pneumonia_balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
     pneumonia_image_size: int = Field(default=64, ge=16, le=256)
+    # 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRAL vs BACTERIAL
+    pneumonia_n_classes: Literal[2, 3] = 2
 
 
 class TrainState(BaseModel):
