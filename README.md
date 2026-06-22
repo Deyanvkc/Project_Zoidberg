@@ -11,6 +11,7 @@ Comparaison **from-scratch** de plusieurs algorithmes de classification (Régres
 | [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) | Convention de branches et workflow de PR |
 | [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des algorithmes (math + intuition) |
 | [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (volumes, déséquilibre, splits) |
+| [`docs/PERFORMANCE.md`](./docs/PERFORMANCE.md) | Backends d'entraînement (python / numpy / batché / GPU) — jusqu'à ~130 000× |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Design du dashboard (rebuild Gradio → React/FastAPI) |
 | [`docs/decisions/`](./docs/decisions/) | Architecture Decision Records (ADRs) |
 
