@@ -48,6 +48,23 @@ rapide que l'ancien Python pur. Le chemin GPU batché vit côté CLI
 (`train_fast.py`), là où se font les vrais entraînements ; le dashboard reste
 sur le backend par-image pour le streaming live.
 
+## Le vrai goulot une fois le GPU en place : le décodage des images
+
+À ~5 700 img/s sur GPU, une epoch coûte ~1 s — mais **décoder les 5 216 JPEG**
+(PIL : open + niveaux de gris + resize) coûte **~72 s**, soit ~97× une epoch.
+Le calcul n'est plus le facteur limitant, l'I/O l'est.
+
+`train_fast.py` met donc en **cache disque** le tenseur décodé
+(`data/.cache/*.npz`, clé = tous les paramètres qui changent le contenu). On
+paie le décodage **une seule fois** :
+
+| Run (3 epochs, GPU) | Chargement | Total |
+|---|---|---|
+| à froid (1er) | ~72 s (décodage) | ~83 s |
+| **à chaud (cache)** | ~1 s (np.load) | **~7 s** |
+
+`--no-cache` désactive le cache. Le cache vit sous `data/` (gitignored).
+
 ## Installer le GPU (CuPy)
 
 Carte NVIDIA + driver récent requis. Pas besoin du CUDA Toolkit système — CuPy
