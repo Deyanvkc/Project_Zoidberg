@@ -264,6 +264,89 @@ class TrainingManager:
         pct = int(min(100, (self._running_global_steps / self._running_total_steps) * 100))
         self._session["progress_pct"] = pct
 
+    def _run_fast_gpu_training(self, *, dataset_choice, image_size, augment, balance,
+                               total_epochs, batch_size, train_limit, test_limit,
+                               learning_rate, lr_decay, save_path) -> None:
+        """Entraînement batché (GPU/CuPy ou CPU) via FastConvNet, streamé par epoch.
+
+        Déclenché quand le backend choisi est ``gpu`` : ~10–100× plus rapide que
+        le chemin par-image. Le streaming est par **epoch** (pas par step) — une
+        epoch GPU dure ~1 s de toute façon. Supporte stop + sauvegarde ; le
+        checkpoint est rechargeable par Evaluate/Predict (format unifié).
+        """
+        import time as _t
+
+        import numpy as _np
+
+        if dataset_choice != "pneumonia":
+            raise ValueError("Le backend 'gpu' (batché) ne supporte que le dataset 'pneumonia'.")
+
+        from cnn.fast_backend import build_fast_pneumonia_net
+        from model_io import load_model
+        from scripts.train_fast import _load_split  # décodage + cache disque partagé
+        from .mnist_service import clear_model_cache
+
+        with self._lock:
+            self._set_status_locked("running", "Chargement des données (fast)")
+            self._append_log_locked(f"[fast] backend batché GPU image_size={image_size}")
+
+        bal = None if balance == "none" else balance
+        data = next((REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
+                     if (REPO_ROOT / "data" / n).exists()), None)
+        if data is None:
+            raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
+        Xtr, ytr = _load_split(data / "train", image_size, 2, train_limit, augment, bal, 42)
+        Xte, yte = _load_split(data / "test", image_size, 2, test_limit, False, None, 42)
+
+        net = build_fast_pneumonia_net(image_size, 2, device="gpu")
+        device = getattr(net, "device", "cpu")
+        with self._lock:
+            self._append_log_locked(
+                f"[fast] train={tuple(Xtr.shape)} test={tuple(Xte.shape)} device={device}")
+
+        for ep in range(total_epochs):
+            if self._stop_flag and self._stop_flag.is_set():
+                break
+            lr = learning_rate * (lr_decay ** ep)
+            t0 = _t.monotonic()
+            net.train(Xtr, ytr, epochs=1, batch_size=batch_size, learning_rate=lr, seed=42 + ep)
+            dt = max(_t.monotonic() - t0, 1e-9)
+
+            acc = float((net.predict_proba(Xte).argmax(axis=1) == yte).mean())
+            sample = min(512, Xtr.shape[0])
+            ptr = net.predict_proba(Xtr[:sample])
+            loss = float(-_np.log(ptr[_np.arange(sample), ytr[:sample]] + 1e-7).mean())
+            speed = Xtr.shape[0] / dt
+
+            with self._lock:
+                self._session["current_epoch"] = ep + 1
+                self._session["completed_epochs"] = ep + 1
+                self._session["epoch_losses"].append(loss)
+                self._session["epoch_accuracies"].append(acc)
+                self._session["progress_pct"] = int((ep + 1) / max(total_epochs, 1) * 100)
+                self._append_log_locked(
+                    f"[epoch {ep + 1}/{total_epochs}] loss={loss:.4f} "
+                    f"test_acc={acc * 100:.2f}% ({speed:.0f} img/s, {device})")
+            self._emit("epoch_end", data={"epoch": ep})
+
+        stopped = bool(self._stop_flag and self._stop_flag.is_set())
+        with self._lock:
+            if save_path:
+                net.save(save_path)
+                self._append_log_locked(
+                    f"[{'stopped' if stopped else 'done'}] saved {save_path}.json")
+                try:  # recharge en backend par-image pour Evaluate/Predict
+                    pi = load_model(save_path)
+                    set_model_cache(pi, save_path, backend_from_network(pi))
+                except Exception:
+                    clear_model_cache()
+            if not stopped:
+                self._session["progress_pct"] = 100
+            self._set_status_locked(
+                "stopped" if stopped else "completed",
+                "Training stopped" if stopped else "Training completed")
+        self._emit("stopped" if stopped else "completed", message=self._message)
+
     def _train_worker(self, payload: dict[str, Any]) -> None:
         with self._lock:
             epochs = int(payload["epochs"])
@@ -562,6 +645,17 @@ class TrainingManager:
             return False
 
         try:
+            if s_backend == "gpu":
+                # Chemin batché rapide (GPU/CuPy), streamé par epoch. Self-contained.
+                self._run_fast_gpu_training(
+                    dataset_choice=dataset_choice, image_size=pneumonia_image_size,
+                    augment=pneumonia_augment, balance=pneumonia_balance,
+                    total_epochs=total_epochs, batch_size=s_batch_size,
+                    train_limit=s_train_limit, test_limit=s_test_limit,
+                    learning_rate=s_lr, lr_decay=s_lr_decay, save_path=s_save_path,
+                )
+                return
+
             # s_backend ∈ {"python", "numpy", "numba"} — load_backend route les 3.
             backend_module = train_mnist.load_backend(backend=s_backend)
 

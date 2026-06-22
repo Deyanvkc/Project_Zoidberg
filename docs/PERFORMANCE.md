@@ -43,10 +43,15 @@ en Python pur à **~20 secondes** sur le GPU.
 
 ### Dans le dashboard
 
-Le Train tab propose le backend **NumPy (CPU, fast)** (par défaut) — ~6× plus
-rapide que l'ancien Python pur. Le chemin GPU batché vit côté CLI
-(`train_fast.py`), là où se font les vrais entraînements ; le dashboard reste
-sur le backend par-image pour le streaming live.
+Le Train tab propose un sélecteur de backend, **GPU (CUDA, fastest)** par
+défaut : l'entraînement tourne sur la carte (FastConvNet batché) à ~6 500 img/s,
+avec progression **streamée par epoch** (loss + test accuracy en direct). Si
+CuPy n'est pas installé, le backend `gpu` **retombe automatiquement sur le CPU
+batché**. Les autres options (`numpy`, `python`, `numba`) restent disponibles.
+
+Le checkpoint produit est rechargeable tel quel dans Evaluate / Predict.
+`train_fast.py` reste le chemin CLI équivalent (mêmes performances, utile pour
+les runs scriptés / longs).
 
 ## Le vrai goulot une fois le GPU en place : le décodage des images
 

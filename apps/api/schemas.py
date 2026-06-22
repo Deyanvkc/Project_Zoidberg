@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 BackendChoice = Literal["auto", "python", "numpy", "numba"]
-TrainBackendChoice = Literal["python", "numpy", "numba"]
+TrainBackendChoice = Literal["python", "numpy", "numba", "gpu"]
 TrainingStatus = Literal["idle", "running", "paused", "stopped", "completed", "error"]
 DatasetChoice = Literal["mnist", "pneumonia"]
 
