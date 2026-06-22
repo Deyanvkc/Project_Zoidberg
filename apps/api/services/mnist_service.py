@@ -1,0 +1,325 @@
+from __future__ import annotations
+
+import base64
+import io
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import train_mnist
+from model_io import load_model
+
+
+SUPPORTED_BACKENDS = {"auto", "python", "numba"}
+
+_MODEL_STATE = {
+    "network": None,
+    "model_path": None,
+    "backend": None,
+}
+
+
+def normalize_model_path(model_path: str) -> str:
+    raw_path = str(model_path).strip() if model_path is not None else ""
+    if not raw_path:
+        raise ValueError("Model base path is empty.")
+    return str(Path(raw_path).with_suffix(".json"))
+
+
+def backend_from_network(network) -> str:
+    module_name = network.__class__.__module__
+    return "numba" if module_name.startswith("cnn.numba") else "python"
+
+
+def clear_model_cache() -> None:
+    _MODEL_STATE["network"] = None
+    _MODEL_STATE["model_path"] = None
+    _MODEL_STATE["backend"] = None
+
+
+def set_model_cache(network, model_path: str, backend: str) -> None:
+    _MODEL_STATE["network"] = network
+    _MODEL_STATE["model_path"] = str(Path(model_path).with_suffix(".json"))
+    _MODEL_STATE["backend"] = backend
+
+
+def load_or_reuse_model(model_path: str, backend_choice: str, *, force_reload: bool = False):
+    if backend_choice not in SUPPORTED_BACKENDS:
+        raise ValueError(
+            f"Unsupported backend choice '{backend_choice}'. "
+            f"Expected one of {sorted(SUPPORTED_BACKENDS)}."
+        )
+
+    normalized = normalize_model_path(model_path)
+    if not Path(normalized).exists():
+        raise FileNotFoundError(f"Model checkpoint not found: {normalized}")
+
+    if (
+        not force_reload
+        and _MODEL_STATE["network"] is not None
+        and _MODEL_STATE["model_path"] == normalized
+        and (backend_choice == "auto" or _MODEL_STATE["backend"] == backend_choice)
+    ):
+        return _MODEL_STATE["network"], _MODEL_STATE["backend"]
+
+    backend_arg = None if backend_choice == "auto" else backend_choice
+    network = load_model(normalized, backend=backend_arg)
+    selected_backend = backend_from_network(network)
+    set_model_cache(network, normalized, selected_backend)
+    return network, selected_backend
+
+
+def load_test_subset(test_limit: int | None):
+    data_dir = REPO_ROOT / "data" / "mnist"
+    test_images_path = train_mnist.resolve_mnist_path(
+        data_dir, "t10k-images.idx3-ubyte", "t10k-images-idx3-ubyte"
+    )
+    test_labels_path = train_mnist.resolve_mnist_path(
+        data_dir, "t10k-labels.idx1-ubyte", "t10k-labels-idx1-ubyte"
+    )
+
+    test_images, rows, cols = train_mnist.read_idx_images(test_images_path)
+    test_labels = train_mnist.read_idx_labels(test_labels_path)
+    test_dataset, _, test_raw_labels = train_mnist.build_subset(
+        test_images, test_labels, rows, cols, test_limit
+    )
+    return test_dataset, test_raw_labels
+
+
+def list_checkpoints() -> list[str]:
+    ckpt_dir = REPO_ROOT / "checkpoints"
+    if not ckpt_dir.exists():
+        return []
+    checkpoints = [
+        str(p)
+        for p in ckpt_dir.glob("*.json")
+        if not p.name.endswith("_session.json")
+    ]
+    return sorted(checkpoints)
+
+
+def evaluate_saved_model(
+    model_base_path: str,
+    backend_choice: str,
+    test_limit: int,
+    force_reload: bool,
+):
+    network, backend_used = load_or_reuse_model(
+        model_base_path,
+        backend_choice,
+        force_reload=force_reload,
+    )
+    limit = None if int(test_limit) == 0 else int(test_limit)
+    test_dataset, test_labels = load_test_subset(limit)
+    accuracy = train_mnist.evaluate_accuracy(network, test_dataset, test_labels)
+
+    class_correct = [0] * 10
+    class_total = [0] * 10
+    for sample, true_label in zip(test_dataset, test_labels):
+        pred = network.predict(sample)
+        predicted = int(np.argmax(pred))
+        class_total[true_label] += 1
+        if predicted == true_label:
+            class_correct[true_label] += 1
+
+    per_class = []
+    for digit in range(10):
+        if class_total[digit]:
+            per_class.append(
+                {
+                    "digit": digit,
+                    "correct": class_correct[digit],
+                    "total": class_total[digit],
+                    "accuracy": class_correct[digit] / class_total[digit],
+                }
+            )
+
+    # Metriques etendues via src.metrics — utiles pour la frontend riche
+    # (matrice de confusion, F1 macro, etc.)
+    try:
+        from src.metrics import classification_report
+        # On determine n_classes depuis la sortie du reseau (10 pour MNIST,
+        # 2 ou 3 pour pneumonia). On utilise la premiere prediction comme reference.
+        first_out = network.predict(test_dataset[0]) if test_dataset else [0]
+        n_classes = len(first_out) if isinstance(first_out, (list, tuple)) else 2
+
+        y_true = list(test_labels)
+        y_pred = []
+        y_proba = None
+        if n_classes == 2:
+            y_proba = []
+            for sample in test_dataset:
+                out = network.predict(sample)
+                p1 = float(out[1] if len(out) > 1 else out[0])
+                y_proba.append(p1)
+                y_pred.append(1 if p1 >= 0.5 else 0)
+        else:
+            for sample in test_dataset:
+                out = network.predict(sample)
+                y_pred.append(int(np.argmax(out)))
+
+        report = classification_report(
+            y_true, y_pred, y_proba=y_proba, n_classes=n_classes,
+        )
+        rich_metrics = {
+            "confusion_matrix": report["confusion_matrix"],
+            "macro_avg": report["macro_avg"],
+            "weighted_avg": report["weighted_avg"],
+            "roc_auc": report["roc_auc"],
+            "average_precision": report["average_precision"],
+            "per_class_metrics": report["per_class"],
+        }
+    except Exception as exc:  # pragma: no cover — metriques etendues non bloquantes
+        rich_metrics = {"error_extended_metrics": str(exc)}
+
+    return {
+        "model_path": str(Path(model_base_path).with_suffix(".json")),
+        "backend": backend_used,
+        "samples": len(test_labels),
+        "accuracy": accuracy,
+        "per_class": per_class,
+        **rich_metrics,
+    }
+
+
+def _extract_image_array(image_data: str) -> np.ndarray:
+    payload = image_data.strip()
+    if payload.startswith("data:"):
+        try:
+            payload = payload.split(",", 1)[1]
+        except IndexError as exc:
+            raise ValueError("Invalid data URL payload.") from exc
+
+    try:
+        raw = base64.b64decode(payload, validate=True)
+    except Exception as exc:  # pragma: no cover - detailed decode errors vary
+        raise ValueError("Image payload is not valid base64.") from exc
+
+    with Image.open(io.BytesIO(raw)) as image:
+        grayscale = image.convert("L")
+        arr = np.asarray(grayscale, dtype=np.float32)
+    return arr
+
+
+def _encode_preprocessed_preview(arr_28x28: np.ndarray) -> str:
+    preview = Image.fromarray((arr_28x28 * 255.0).astype(np.uint8), mode="L")
+    preview = preview.resize((280, 280), Image.Resampling.NEAREST)
+    buffer = io.BytesIO()
+    preview.save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
+def preprocess_image_payload(image_data: str):
+    image = _extract_image_array(image_data)
+
+    if image.max() > 1.0:
+        image /= 255.0
+
+    if float(image.max() - image.min()) < 0.02:
+        raise ValueError("Canvas appears empty. Draw a digit before predicting.")
+
+    # MNIST is white digit on black background.
+    if image.mean() > 0.5:
+        image = 1.0 - image
+
+    image = np.clip(image, 0.0, 1.0)
+    pil_image = Image.fromarray((image * 255.0).astype(np.uint8), mode="L")
+    pil_image = pil_image.resize((28, 28), Image.Resampling.BILINEAR)
+    arr = np.asarray(pil_image, dtype=np.float32) / 255.0
+    return [arr.tolist()], arr
+
+
+def get_network_info(
+    model_base_path: str,
+    backend_choice: str,
+    force_reload: bool,
+) -> dict:
+    """Return architecture description + conv filter weights for the CNN visualizer."""
+    network, backend_used = load_or_reuse_model(
+        model_base_path,
+        backend_choice,
+        force_reload=force_reload,
+    )
+
+    layers: list[dict] = []
+    for layer in network.layers:
+        layer_type = layer.__class__.__name__
+        info: dict = {"type": layer_type}
+
+        if layer_type == "ConvolutionalLayer":
+            # layer.filters shape: (nb_filters, input_depth, filter_size, filter_size)
+            raw = layer.filters
+            nb_f = int(layer.nb_filters)
+            in_d = int(layer.input_depth)
+            f_sz = int(layer.filter_size)
+            info["nb_filters"] = nb_f
+            info["filter_size"] = f_sz
+            info["input_depth"] = in_d
+
+            normalized_filters: list[list[list[float]]] = []
+            for fi in range(nb_f):
+                for di in range(in_d):
+                    kernel = raw[fi][di]  # 2D: filter_size x filter_size
+                    flat = [float(v) for row in kernel for v in row]
+                    mn, mx = min(flat), max(flat)
+                    rng = mx - mn if mx != mn else 1.0
+                    norm_kernel = [
+                        [(float(v) - mn) / rng for v in row]
+                        for row in kernel
+                    ]
+                    normalized_filters.append(norm_kernel)
+            info["filters"] = normalized_filters
+
+        elif layer_type == "FullyConnectedLayer":
+            info["input_size"] = int(layer.input_size)
+            info["output_size"] = int(layer.output_size)
+
+        elif layer_type == "PoolingLayer":
+            info["pool_size"] = int(layer.pool_size)
+            info["stride"] = int(layer.stride)
+            if hasattr(layer, "pooling_mode"):
+                info["pooling_mode"] = str(layer.pooling_mode)
+
+        layers.append(info)
+
+    return {"backend": backend_used, "layers": layers}
+
+
+def predict_drawn_digit(
+    model_base_path: str,
+    backend_choice: str,
+    image_data: str,
+    top_k: int,
+    force_reload: bool,
+):
+    network, backend_used = load_or_reuse_model(
+        model_base_path,
+        backend_choice,
+        force_reload=force_reload,
+    )
+    cnn_tensor, normalized_28x28 = preprocess_image_payload(image_data)
+    probabilities = network.predict(cnn_tensor)
+
+    if not isinstance(probabilities, (list, tuple, np.ndarray)):
+        probabilities = [float(probabilities)]
+    probabilities = [float(v) for v in probabilities]
+
+    predicted_digit = int(np.argmax(probabilities))
+    top_k = max(1, min(int(top_k), 10))
+    ranking = sorted(enumerate(probabilities), key=lambda x: x[1], reverse=True)[:top_k]
+
+    return {
+        "backend": backend_used,
+        "predicted_digit": predicted_digit,
+        "top_k": [{"digit": d, "score": s} for d, s in ranking],
+        "probabilities": probabilities,
+        "preprocessed_image_data": _encode_preprocessed_preview(normalized_28x28),
+    }

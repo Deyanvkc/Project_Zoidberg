@@ -1,238 +1,184 @@
-# Pneumonia Detection CAD Pipeline
+# Zoidberg 2.0 — Détection de pneumonie sur radiographies thoraciques
 
-A reproducible Computer-Aided Diagnosis (CAD) pipeline for detecting pneumonia from Chest X-Ray images. This project implements both classical Machine Learning baselines and modern Deep Learning approaches to maximize generalization and performance.
+Comparaison **from-scratch** de plusieurs algorithmes de classification (Régression Logistique, MLP, CNN, classifieur hiérarchique) sur le dataset Chest X-Ray Pneumonia, avec tableau de bord web pour piloter l'entraînement, l'évaluation et la prédiction.
 
-## 🚀 Project Overview
+## Documentation projet
 
-This pipeline is designed to:
+| Fichier | Rôle |
+|---|---|
+| [`docs/INSTALL.md`](./docs/INSTALL.md) | **Installation pas-à-pas** (Windows / Linux / macOS) |
+| [`docs/USAGE.md`](./docs/USAGE.md) | **Comment lancer / entraîner / évaluer** — guide pratique |
+| [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) | Convention de branches et workflow de PR |
+| [`docs/ALGORITHMS.md`](./docs/ALGORITHMS.md) | Vue pédagogique des algorithmes (math + intuition) |
+| [`docs/DATASET.md`](./docs/DATASET.md) | Description du dataset (volumes, déséquilibre, splits) |
+| [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Design du dashboard (rebuild Gradio → React/FastAPI) |
+| [`docs/decisions/`](./docs/decisions/) | Architecture Decision Records (ADRs) |
 
-1.  **Process** raw X-ray images (resize, normalize, augment).
-2.  **Extract Features** using traditional computer vision techniques (HOG, LBP, Raw Pixels).
-3.  **Train Models** ranging from simple linear classifiers to deep CNNs with Transfer Learning.
-4.  **Evaluate** performance using robust metrics (ROC-AUC, Precision/Recall) and stratified cross-validation.
-5.  **Reproducibility**: Fixed seeds, saved artifacts, deterministic behavior
+## Quickstart en 5 minutes
 
-## 🏋️ Training Models
+```powershell
+# 1. Cloner et créer le venv
+git clone https://github.com/EpitechMscProPromo2027/T-DEV-810-NCY_2.git
+cd T-DEV-810-NCY_2
+git checkout develop
+py -m venv .venv
 
-### Complete Pipeline (All-in-One)
+# 2. Installer les dépendances
+.venv\Scripts\pip install --upgrade pip
+.venv\Scripts\pip install -r apps/api/requirements.txt
+cd apps/web && npm install && cd ../..
 
-Run everything from start to finish:
+# 3. Télécharger le dataset (voir docs/INSTALL.md §5)
+.venv\Scripts\kaggle datasets download -d paultimothymooney/chest-xray-pneumonia -p data --unzip
+
+# 4. Lancer le dashboard
+npm run dev
+# → http://localhost:5173 (frontend) + http://localhost:8000 (API)
+
+# OU lancer un notebook
+.venv\Scripts\jupyter lab notebooks
+```
+
+Pour les détails (Linux/macOS, troubleshooting, token Kaggle...), voir [`docs/INSTALL.md`](./docs/INSTALL.md).
+Pour les commandes du quotidien (entraîner, évaluer, comparer), voir [`docs/USAGE.md`](./docs/USAGE.md).
+
+## Structure du dépôt
+
+```
+zoidberg-2.0/
+├── src/                              # cœur du code réutilisable
+│   ├── dataset/                      # loader, augmentation, balancing, splits
+│   ├── models/                       # baseline, mlp, cnn, hierarchical
+│   ├── _legacy/                      # math_utils, model_manager (à fusionner)
+│   ├── metrics.py                    # accuracy, recall, F1, ROC-AUC
+│   ├── cross_validation.py           # K-Fold stratifié
+│   ├── persistence.py                # save/load unifié
+│   └── viz.py                        # plots
+├── apps/
+│   ├── api/                          # FastAPI backend
+│   └── web/                          # React frontend
+├── notebooks/                        # 9 notebooks pédagogiques
+├── scripts/                          # CLI wrappers (download, train, compare, report)
+├── tests/                            # pytest
+├── docs/                             # DATASET, ALGORITHMS, decisions/ (ADRs)
+├── data/                             # gitignored (chest_Xray, mnist)
+├── checkpoints/                      # modèles entraînés (format unifié à venir)
+├── cnn/                              # legacy — couches CNN (Python + Numba) à migrer dans src/models/cnn/
+├── conception/                       # legacy — scripts d'entraînement (utilisent src/)
+├── train_mnist.py                    # legacy — entrée CNN sur MNIST
+└── model_io.py                       # legacy — sérialisation CNN à fusionner avec src/persistence.py
+```
+
+## Convention de branches
+
+Tout nouveau travail part de `develop` et y revient via Pull Request.
+
+| Préfixe | Usage | Exemple |
+|---|---|---|
+| `feat/` | Nouvelle fonctionnalité | `feat/eda-notebook` |
+| `fix/` | Correction de bug | `fix/mlp-relu-divergence` |
+| `chore/` | Hygiène, refactor non-fonctionnel | `chore/restructure-src` |
+| `docs/` | Documentation pure | `docs/algorithms-md` |
+| `experiment/` | Expérimentation jetable | `experiment/pca-100-components` |
+
+Règle d'or : **une branche = un chantier ou une sous-tâche.** Pas de branches qui vivent 3 semaines.
+
+Les branches `archive/*` (tags) conservent l'historique des branches obsolètes pré-unification (`main`, `mlp_and_baseline`, `baseline/training_pneumonia`, `mlp/training_pneumonia`, `cnn/architecture_setup`, `cnn/numba`, `cnn/training_pneumonia`).
+
+## Prerequisites
+
+- **Python 3.10+** with [uv](https://github.com/astral-sh/uv) installed
+- **Node.js 18+** with npm
+
+## Quick Start
+
+### 1 — Install dependencies
 
 ```bash
-# Full pipeline (classical ML + deep learning)
-./run.sh
+# Python venv + packages
+uv sync
 
-# Classical ML only (faster, no GPU needed)
-./run.sh --skip-dl
-
-# Limited dataset size (for testing or WSL memory constraints)
-./run.sh --max-samples 1500
+# Frontend packages
+npm install          # also installs root concurrently helper
+cd apps/web && npm install
 ```
 
-### Individual Training Scripts
-
-#### Classical Models (CPU)
-
-To train only the best classical baseline (Logistic Regression + HOG):
+### 2 — Run (single command from root)
 
 ```bash
-.venv/bin/python3 scripts/train_save_best.py
+npm run dev
 ```
 
-#### Deep Learning Models (GPU)
+This starts both services concurrently with colour-coded output:
 
-To train the ResNet18 model using your GPU:
+| Service | URL |
+|---|---|
+| FastAPI backend | http://localhost:8000 |
+| React frontend | http://localhost:5173 |
+
+### Available npm scripts (root)
+
+| Command | Description |
+|---|---|
+| `npm run dev` | Start **both** API + Web concurrently |
+| `npm run dev:api` | Start API server only |
+| `npm run dev:web` | Start Web frontend only |
+
+### Linux / macOS alternative (Bash / Make)
 
 ```bash
-.venv/bin/python3 scripts/train_with_dashboard.py
+./scripts/setup.sh   # creates venv + installs all dependencies
+make dev             # starts API + Web via dev.sh
 ```
 
-- This uses PyTorch and CUDA.
-- Training runs for 20 epochs by default (or until early stopping).
-- Saves the best model to `models/dl/resnet18_best.pth`.
+## Dashboard Features
 
-### Dataset Strategy
+### Training
+- Configure backend (`python` CPU or `numba` CUDA), epochs, learning rate, LR decay, train/test sample limits, seed, checkpoint interval, early stopping patience
+- Stream live progress via **Server-Sent Events**: step loss, running mean loss, probe accuracy
+- Pause, resume, and stop & save at any time
+- **Training Curves** chart with two views:
+  - **Epochs** — per-epoch mean loss (left axis) and test accuracy (right axis, 0–100 % in 10 % steps)
+  - **Steps** — intra-epoch step loss + probe accuracy for any completed epoch or the live current epoch, with configurable step-averaging interval
+- Epoch Losses and Epoch Accuracies lists auto-scroll to the latest entry
+- Live Logs panel auto-scrolls while new lines arrive; stops when you scroll up
 
-- **Dataset A (Kaggle Chest X-Ray)**: Tuning / model selection (CV + hyperparameter search)
+### Evaluation
+- Evaluate any saved checkpoint against the test set
+- Overall accuracy + per-class breakdown table
 
-## 📁 Repository Structure
+### Drawing / Prediction
+- Responsive freehand canvas
+- Real-time prediction after each stroke: top predicted digit + full top-K probability bar chart
+
+### Checkpoints
+- Browse all saved checkpoints (`checkpoints/*.json`)
+- Select a checkpoint to use it globally across Evaluate, Predict, and Training resume
+
+### Settings Persistence
+All training form settings (backend, epochs, learning rate, limits, seed, etc.) and the active model path are saved to **localStorage** and restored automatically on page reload.
+
+## Backend
 
 ```
-├── data/                   # Dataset storage
-│   ├── raw/                # Original downloads (Kaggle Chest X-Ray)
-│   └── processed/          # Preprocessed tensors and caches
-├── notebooks/              # Interactive experiments
-│   └── main_pipeline.ipynb # End-to-end analysis and training notebook
-├── src/                    # Source code modules
-│   ├── config.py           # Central configuration (paths, params)
-│   ├── data_loading.py     # Dataset loaders handling structure & splits
-│   ├── preprocess.py       # Image resizing, normalization, augmentation
-│   ├── features.py         # Feature extractors (HOG, LBP, PCA)
-│   ├── models_classical.py # Sklearn pipelines (Logistic Regression, SVM, RF)
-│   ├── models_dl.py        # PyTorch CNNs (ResNet, VGG, DenseNet)
-│   ├── train.py            # Training loops, cross-validation logic
-│   └── evaluate.py         # Metric calculations and plotting
-├── logs/                   # Experiment logs
-├── reports/                # Generated figures and reports
-└── requirements.txt        # Python dependencies
+GET  /api/health
+GET  /api/train/state
+POST /api/train/start
+POST /api/train/pause
+POST /api/train/stop
+GET  /api/train/events     (SSE stream)
+POST /api/evaluate
+POST /api/predict
+GET  /api/checkpoints
 ```
 
-## 🧠 How It Works
+The SSE state payload includes `epoch_losses`, `epoch_accuracies`, `step_losses`, `step_accuracies`, `current_step_losses`, and `current_step_accuracies` so the frontend can render both historical and live-intra-epoch charts without any extra polling.
 
-### 1. Data Pipeline
+## CUDA / Numba backend
 
-- **Loading**: The `ChestXRayDataset` class handles loading images from directory structures.
-- **Preprocessing** (`src/preprocess.py`): Images are resized (default 224x224), normalized to [0, 1] or ImageNet statistics, and optionally converted to grayscale.
-- **Augmentation**: During training, data augmentation (rotation, zoom, flip) is applied to prevent overfitting.
+The **numba** backend requires CUDA toolkit **≤ 12.x** (Numba 0.64 does not support CUDA 13+). If you have CUDA 13, use the default **python** backend — it runs on CPU via NumPy with no additional setup.
 
-### 2. Classical Machine Learning
+## Notes
 
-Implemented in `src/models_classical.py`.
-
-- **Features**: We extract handcrafted features:
-  - **HOG**: Histogram of Oriented Gradients (captures shape/edges).
-  - **LBP**: Local Binary Patterns (captures texture).
-  - **Raw Pixels**: Flattened image vectors (baseline).
-- **Classifiers**: These features are fed into standard classifiers:
-  - **Majority Classifier**: Baseline to check class imbalance impact.
-  - **Logistic Regression**: Linear baseline.
-  - **SVM**: Support Vector Machine for non-linear boundaries.
-  - **Random Forest**: Ensemble method for robustness.
-
-### 3. Deep Learning
-
-Implemented in `src/models_dl.py`.
-
-- **Architecture**: Uses **Transfer Learning** with pretrained backbones (e.g., ResNet18, VGG16) from `torchvision`.
-- **Fine-Tuning**: The pipeline supports freezing the backbone and training only the head, or unfreezing specific layers for fine-tuning.
-- **Training**: Includes **Early Stopping**, Learning Rate Scheduling, and best-model checkpointing.
-
-## 🛠️ Setup & Usage
-
-### Prerequisites
-
-- Python 3.8+
-- PyTorch (CUDA recommended for DL)
-- Scikit-Learn, Scikit-Image, Pandas, NumPy
-
-### Installation
-
-```bash
-pip install -r requirements.txt
-# Ensure scikit-image is installed
-pip install scikit-image
-```
-
-### Quick Start
-
-```bash
-# Run complete pipeline (recommended)
-make pipeline
-
-# Or use the shell script
-./run.sh
-
-# Or directly with Python
-python scripts/run_pipeline.py
-```
-
-### Running the Pipeline
-
-#### Option 1: Complete Pipeline Script (Recommended)
-
-Run the entire workflow without opening Jupyter:
-
-```bash
-# Using the wrapper script (automatically detects virtual environment)
-./run.sh
-
-# Or directly with Python
-python run_pipeline.py
-
-# With options:
-python scripts/run_pipeline.py --skip-dl              # Skip deep learning (classical ML only)
-python scripts/run_pipeline.py --max-samples 2000     # Limit dataset size
-python scripts/run_pipeline.py --quick                # Quick test run
-```
-
-The pipeline script (`run_pipeline.py`) executes all steps:
-
-1. **Setup & Configuration**: Sets seeds, initializes logging
-2. **Data Audit**: Loads and analyzes the dataset
-3. **Preprocessing**: Resizes, normalizes, and caches images
-4. **Train/Val/Test Split**: Creates stratified splits
-5. **Classical ML Models**: Runs cross-validation comparison
-6. **Train Best Model**: Trains and saves the best classical model
-7. **Deep Learning** (optional): Can be skipped with `--skip-dl`
-8. **Evaluation**: Generates metrics and reports
-
-#### Option 2: Jupyter Notebook (Interactive)
-
-For interactive exploration and visualization:
-
-1.  Start Jupyter:
-    ```bash
-    jupyter notebook notebooks/main_pipeline.ipynb
-    ```
-2.  Run the cells sequentially to:
-    - Audit the data.
-    - Preprocess and cache images.
-    - Run classical baselines.
-    - Train deep learning models.
-    - Evaluate results.
-
-### Using the Model (Inference)
-
-To run predictions on new images using a trained model, use the `inference.py` script:
-
-```bash
-# For a Classical ML model (e.g., Logistic Regression)
-.venv/bin/python3 scripts/inference.py --image path/to/xray.jpg --model models/classical/logistic_regression.joblib --type sklearn
-
-# For a Deep Learning model (e.g., ResNet)
-.venv/bin/python3 scripts/inference.py --image path/to/xray.jpg --model models/dl/resnet18_best.pth --type torch
-```
-
-### Batch Inference (Directory)
-
-To run predictions on an entire folder of images:
-
-```bash
-.venv/bin/python3 scripts/batch_inference.py --input_dir data/raw --model models/classical/logistic_regression.joblib --output results.csv
-```
-
-> **Note:** Ensure you are using the python executable from your virtual environment (`.venv/bin/python3`) or have activated it (`source .venv/bin/activate`) so that dependencies like `numpy` and `pandas` are found.
-
-## 📊 Evaluation
-
-The evaluation module (`src/evaluate.py`) produces:
-
-- **ROC Curves**: to visualize trade-offs between True Positive and False Positive rates.
-- **Confusion Matrices**: to see classification errors.
-- **Metrics Table**: AUC, Accuracy, Precision, Recall, F1-Score.
-
-Results are saved to:
-
-- `artifacts/metrics/` - CSV files with evaluation metrics
-- `artifacts/figures/` - Visualization plots (ROC curves, confusion matrices)
-- `artifacts/models/` - Trained model files
-
-## 🔄 Workflow Summary
-
-The complete pipeline (`run_pipeline.py`) executes these steps automatically:
-
-1. **Setup**: Initializes seeds, logging, and configuration
-2. **Data Audit**: Loads dataset and displays statistics
-3. **Preprocessing**: Resizes images to 224x224 and caches them
-4. **Splitting**: Creates stratified train/val/test splits (70/10/20)
-5. **Classical ML**: Runs cross-validation on multiple models (Logistic Regression, SVM, Random Forest)
-6. **Best Model**: Trains and saves the best performing classical model
-7. **Deep Learning** (optional): Can be run separately with `train_dl_gpu.py`
-8. **Evaluation**: Generates metrics and saves results
-
-All artifacts (models, metrics, splits) are saved for reproducibility.
-
----
-
-**Author**: ML Engineering Team
-**Version**: 1.0 (2026)
+- See [`ARCHITECTURE.md`](ARCHITECTURE.md) for detailed design documentation.
+- Checkpoint files are saved as `<path>.json` (weights) and `<path>_session.json` (training session state).

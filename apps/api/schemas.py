@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+BackendChoice = Literal["auto", "python", "numba"]
+TrainBackendChoice = Literal["python", "numba"]
+TrainingStatus = Literal["idle", "running", "paused", "stopped", "completed", "error"]
+DatasetChoice = Literal["mnist", "pneumonia"]
+
+
+class TrainStartRequest(BaseModel):
+    backend: TrainBackendChoice = "python"
+    dataset: DatasetChoice = "mnist"
+    epochs: int = Field(default=2, ge=1, le=500)
+    learning_rate: float = Field(default=0.01, gt=0)
+    lr_decay: float = Field(default=1.0, gt=0)
+    train_limit: int = Field(default=1000, ge=0)
+    test_limit: int = Field(default=200, ge=0)
+    save_base_path: str = "checkpoints/mnist_cnn"
+    checkpoint_every: int = Field(default=0, ge=0)
+    early_stop_patience: int = Field(default=0, ge=0)
+    lr_reduce_patience: int = Field(default=0, ge=0)
+    lr_reduce_factor: float = Field(default=0.5, gt=0, lt=1)
+    batch_size: int = Field(default=1, ge=1)
+    shuffle: bool = True
+    resume_from_disk: bool = False
+    # Specifique pneumonia : augmente / equilibre les classes pendant le training
+    pneumonia_augment: bool = False
+    pneumonia_balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
+    pneumonia_image_size: int = Field(default=64, ge=16, le=256)
+
+
+class TrainState(BaseModel):
+    status: TrainingStatus
+    message: str
+    started_at: datetime | None = None
+    updated_at: datetime
+    completed_epochs: int
+    last_step: int
+    total_epochs: int
+    progress_pct: int
+    current_epoch: int
+    current_step: int
+    current_loss: float | None = None
+    epoch_losses: list[float]
+    epoch_accuracies: list[float]
+    logs: list[str]
+
+
+class TrainControlResponse(BaseModel):
+    ok: bool
+    detail: str
+    state: TrainState
+
+
+class EvaluateRequest(BaseModel):
+    model_base_path: str = "checkpoints/mnist_cnn"
+    backend_choice: BackendChoice = "auto"
+    test_limit: int = Field(default=500, ge=0)
+    force_reload: bool = False
+
+
+class PerClassResult(BaseModel):
+    digit: int
+    correct: int
+    total: int
+    accuracy: float
+
+
+class ClassMetrics(BaseModel):
+    """precision / recall / F1 / support pour une classe."""
+    precision: float
+    recall: float
+    f1: float
+    support: int = 0
+
+
+class AvgMetrics(BaseModel):
+    precision: float
+    recall: float
+    f1: float
+
+
+class EvaluateResponse(BaseModel):
+    model_path: str
+    backend: Literal["python", "numba"]
+    samples: int
+    accuracy: float
+    per_class: list[PerClassResult]
+    # Metriques etendues — peuvent etre absentes pour les anciens checkpoints
+    confusion_matrix: list[list[int]] | None = None
+    macro_avg: AvgMetrics | None = None
+    weighted_avg: AvgMetrics | None = None
+    roc_auc: float | None = None
+    average_precision: float | None = None
+    per_class_metrics: dict[int, ClassMetrics] | None = None
+
+
+class PredictRequest(BaseModel):
+    model_base_path: str = "checkpoints/mnist_cnn"
+    backend_choice: BackendChoice = "auto"
+    image_data: str
+    top_k: int = Field(default=3, ge=1, le=10)
+    force_reload: bool = False
+
+
+class PredictionItem(BaseModel):
+    digit: int
+    score: float
+
+
+class PredictResponse(BaseModel):
+    backend: Literal["python", "numba"]
+    predicted_digit: int
+    top_k: list[PredictionItem]
+    probabilities: list[float]
+    preprocessed_image_data: str
+
+
+class CheckpointsResponse(BaseModel):
+    items: list[str]
+
+
+class NetworkInfoRequest(BaseModel):
+    model_base_path: str = "checkpoints/mnist_cnn"
+    backend_choice: BackendChoice = "auto"
+    force_reload: bool = False
+
+
+class NetworkLayerInfo(BaseModel):
+    type: str
+    nb_filters: int | None = None
+    filter_size: int | None = None
+    input_depth: int | None = None
+    input_size: int | None = None
+    output_size: int | None = None
+    pool_size: int | None = None
+    stride: int | None = None
+    pooling_mode: str | None = None
+    # filters shape: [nb_filters * input_depth] x [filter_size x filter_size]
+    # each element is a 2D array normalized to [0, 1]
+    filters: list[list[list[float]]] | None = None
+
+
+class NetworkInfoResponse(BaseModel):
+    backend: str
+    layers: list[NetworkLayerInfo]
+
+
+class EventEnvelope(BaseModel):
+    id: int
+    type: str
+    timestamp: datetime
+    message: str
+    data: dict
+    state: TrainState
