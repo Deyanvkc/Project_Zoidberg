@@ -49,6 +49,7 @@ class TrainState(BaseModel):
     epoch_losses: list[float]
     epoch_accuracies: list[float]
     logs: list[str]
+    sample_images: list[dict] = []
 
 
 class TrainControlResponse(BaseModel):

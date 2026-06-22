@@ -61,6 +61,7 @@ class TrainingManager:
             "epoch_losses": [],
             "epoch_accuracies": [],
             "log_lines": [],
+            "sample_images": [],
             "completed_epochs": 0,
             "last_step": 0,
             "total_epochs": 0,
@@ -171,6 +172,7 @@ class TrainingManager:
             "step_speeds": list(self._session.get("step_speeds", [])),
             "current_step_speeds": list(self._session.get("current_step_speeds", [])),
             "logs": list(self._session["log_lines"][-120:]),
+            "sample_images": list(self._session.get("sample_images", [])),
         }
 
     def get_state(self) -> dict[str, Any]:
@@ -286,9 +288,18 @@ class TrainingManager:
         from scripts.train_fast import _load_split  # décodage + cache disque partagé
         from .mnist_service import clear_model_cache
 
+        def _flog(line: str) -> None:
+            # Ajoute la ligne AU log ET la pousse immédiatement par SSE
+            # (sinon rien ne s'affiche pendant le décodage / la 1re epoch).
+            with self._lock:
+                self._append_log_locked(line)
+            self._emit("log", message=line)
+
+        _flog(f"[fast] backend batché GPU image_size={image_size}")
         with self._lock:
-            self._set_status_locked("running", "Chargement des données (fast)")
-            self._append_log_locked(f"[fast] backend batché GPU image_size={image_size}")
+            self._set_status_locked("running", "Décodage des images…")
+        _flog("[fast] décodage des images… (~70 s au 1er run pour ce réglage, "
+              "quasi instantané ensuite grâce au cache disque)")
 
         bal = None if balance == "none" else balance
         data = next((REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
@@ -298,11 +309,33 @@ class TrainingManager:
         Xtr, ytr = _load_split(data / "train", image_size, 2, train_limit, augment, bal, 42)
         Xte, yte = _load_split(data / "test", image_size, 2, test_limit, False, None, 42)
 
+        # Échantillon d'images affichées dans l'UI (ce sur quoi le modèle s'entraîne)
+        try:
+            import base64 as _b64
+            import io as _io
+
+            from PIL import Image as _Image
+
+            picks = list(_np.where(ytr == 0)[0][:4]) + list(_np.where(ytr == 1)[0][:4])
+            samples = []
+            for i in picks:
+                arr = (_np.clip(Xtr[int(i), 0], 0.0, 1.0) * 255).astype("uint8")
+                buf = _io.BytesIO()
+                _Image.fromarray(arr, "L").save(buf, format="PNG")
+                samples.append({
+                    "image": "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode(),
+                    "label": "NORMAL" if int(ytr[int(i)]) == 0 else "PNEUMONIA",
+                })
+            with self._lock:
+                self._session["sample_images"] = samples
+        except Exception:
+            pass  # l'aperçu est cosmétique — ne jamais faire échouer l'entraînement
+
         net = build_fast_pneumonia_net(image_size, 2, device="gpu")
         device = getattr(net, "device", "cpu")
         with self._lock:
-            self._append_log_locked(
-                f"[fast] train={tuple(Xtr.shape)} test={tuple(Xte.shape)} device={device}")
+            self._set_status_locked("running", f"Entraînement ({device})")
+        _flog(f"[fast] train={tuple(Xtr.shape)} test={tuple(Xte.shape)} device={device} — go")
 
         for ep in range(total_epochs):
             if self._stop_flag and self._stop_flag.is_set():
@@ -324,9 +357,8 @@ class TrainingManager:
                 self._session["epoch_losses"].append(loss)
                 self._session["epoch_accuracies"].append(acc)
                 self._session["progress_pct"] = int((ep + 1) / max(total_epochs, 1) * 100)
-                self._append_log_locked(
-                    f"[epoch {ep + 1}/{total_epochs}] loss={loss:.4f} "
-                    f"test_acc={acc * 100:.2f}% ({speed:.0f} img/s, {device})")
+            _flog(f"[epoch {ep + 1}/{total_epochs}] loss={loss:.4f} "
+                  f"test_acc={acc * 100:.2f}% ({speed:.0f} img/s, {device})")
             self._emit("epoch_end", data={"epoch": ep})
 
         stopped = bool(self._stop_flag and self._stop_flag.is_set())

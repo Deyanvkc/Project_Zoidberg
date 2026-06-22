@@ -22,6 +22,7 @@ export interface TrainState {
     step_speeds: number[][];
     current_step_speeds: number[];
     logs: string[];
+    sample_images?: { image: string; label: string }[];
 }
 
 export interface TrainControlResponse {

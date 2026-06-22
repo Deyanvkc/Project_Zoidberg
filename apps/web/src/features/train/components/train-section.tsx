@@ -400,6 +400,10 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                     </div>
                 </div>
 
+                {state.sample_images && state.sample_images.length > 0 ? (
+                    <TrainingSamples samples={state.sample_images} />
+                ) : null}
+
                 <TrainingCurvesChart
                     epochLosses={state.epoch_losses}
                     epochAccuracies={state.epoch_accuracies}
@@ -507,6 +511,33 @@ function MetricList({ title, items }: { title: string; items: string[] }) {
                 className="max-h-32 space-y-1 overflow-auto pr-1 font-mono text-xs text-muted-foreground"
             >
                 {items.length === 0 ? <p>No data yet.</p> : items.map((item, index) => <p key={`${title}-${index}`}>#{index + 1} {item}</p>)}
+            </div>
+        </div>
+    );
+}
+
+function TrainingSamples({ samples }: { samples: { image: string; label: string }[] }) {
+    return (
+        <div className="grid gap-2">
+            <Label>Images d'entraînement (échantillon)</Label>
+            <div className="flex flex-wrap gap-3 rounded-md border border-input bg-background p-3">
+                {samples.map((s, i) => (
+                    <figure key={i} className="flex flex-col items-center gap-1">
+                        <img
+                            src={s.image}
+                            alt={s.label}
+                            width={72}
+                            height={72}
+                            className="rounded border border-border"
+                            style={{ imageRendering: "pixelated" }}
+                        />
+                        <figcaption
+                            className={`text-[10px] font-medium ${s.label === "NORMAL" ? "text-emerald-600" : "text-rose-600"}`}
+                        >
+                            {s.label}
+                        </figcaption>
+                    </figure>
+                ))}
             </div>
         </div>
     );
