@@ -27,6 +27,14 @@ def _backend_from_network(network):
     module_name = network.__class__.__module__
     if module_name.startswith("cnn.numba"):
         return "numba"
+    # nn.NeuralNetwork est partagé entre les backends python et numpy :
+    # on distingue via le module des couches.
+    for layer in getattr(network, "layers", []):
+        layer_module = layer.__class__.__module__
+        if "np_backend" in layer_module:
+            return "numpy"
+        if "numba" in layer_module:
+            return "numba"
     return "python"
 
 
@@ -55,6 +63,27 @@ def _load_backend(backend):
             "PoolingLayer": PoolingLayer,
             "ReLULayer": ReLULayer,
             "name": "numba",
+        }
+
+    if backend == "numpy":
+        if str(cnn_root) not in sys.path:
+            sys.path.insert(0, str(cnn_root))
+
+        from nn import NeuralNetwork
+        from core.helpers import ProblemType
+        from np_backend.layers import (
+            ConvolutionalLayer, FlattenLayer, FullyConnectedLayer,
+            PoolingLayer, ReLULayer,
+        )
+        return {
+            "NeuralNetwork": NeuralNetwork,
+            "ConvolutionalLayer": ConvolutionalLayer,
+            "FlattenLayer": FlattenLayer,
+            "FullyConnectedLayer": FullyConnectedLayer,
+            "ProblemType": ProblemType,
+            "PoolingLayer": PoolingLayer,
+            "ReLULayer": ReLULayer,
+            "name": "numpy",
         }
 
     if backend == "python":
