@@ -1,4 +1,5 @@
 data/*
+dataset/chest_Xray/*
 checkpoints/*
 __pycache__
 apps/web/node_modules/
@@ -8,6 +9,8 @@ apps/api/__pycache__/
 apps/api/services/__pycache__/
 node_modules
 mnist_model*
+.idea/
+.venv
 
 # Notebooks
 **/.ipynb_checkpoints/
