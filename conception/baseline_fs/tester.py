@@ -5,7 +5,7 @@ _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from src.dataset._legacy_data_loader import DataLoader
+from src.dataset.loader import PneumoniaDataset
 from src.models.baseline import BaselineModel
 
 class BaselineTester:
@@ -17,17 +17,15 @@ class BaselineTester:
         self.Y_test = []
 
     def load_data(self):
-        path_normal = os.path.join(self.data_dir, "NORMAL")
-        path_pneumonia = os.path.join(self.data_dir, "PNEUMONIA")
-
-        test_data_normal = os.listdir(path_normal)
-        test_data_pneumonia = os.listdir(path_pneumonia)
-
-        DataLoader.conversion_img(path_normal, test_data_normal, self.X_test)
-        DataLoader.conversion_img(path_pneumonia, test_data_pneumonia, self.X_test)
-
-        self.Y_test.extend([0] * len(test_data_normal))
-        self.Y_test.extend([1] * len(test_data_pneumonia))
+        # Utilisation du nouveau dataset unifié
+        ds = PneumoniaDataset(
+            root=self.data_dir,
+            image_size=64,
+            output_format="flat",
+            n_classes=2,
+            balance_strategy=None
+        )
+        self.X_test, self.Y_test = ds.load()
 
     def run(self):
         print("Chargement du modèle...")

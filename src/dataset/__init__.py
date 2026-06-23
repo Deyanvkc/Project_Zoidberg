@@ -5,8 +5,4 @@ Modules à venir :
 - ``augmentation`` : rotations, blur, contraste...
 - ``balancing``    : oversample / undersample / class weights
 - ``splits``       : split stratifié train/val/test + KFold
-
-Modules legacy (à fusionner dans le loader unifié) :
-- ``_legacy_data_loader``     : DataLoader hérité de la baseline
-- ``_legacy_image_processor`` : ImageProcessor hérité du MLP
 """
