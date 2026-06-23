@@ -17,7 +17,9 @@ interface EvaluateSectionProps {
 
 export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectionProps) {
     const [backend, setBackend] = useState<"auto" | "python" | "numba">("auto");
+    const [dataset, setDataset] = useState<"mnist" | "pneumonia">("pneumonia");
     const [testLimit, setTestLimit] = useState(500);
+    const [pneumoniaImageSize, setPneumoniaImageSize] = useState(64);
     const [forceReload, setForceReload] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -30,7 +32,9 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
             const response = await evaluateModel({
                 model_base_path: modelPath,
                 backend_choice: backend,
+                dataset,
                 test_limit: testLimit,
+                pneumonia_image_size: pneumoniaImageSize,
                 force_reload: forceReload,
             });
             setResult(response);
@@ -58,6 +62,17 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
+                        <Label>Dataset</Label>
+                        <Select
+                            value={dataset}
+                            options={[
+                                { value: "pneumonia", label: "Chest X-Ray" },
+                                { value: "mnist", label: "MNIST" },
+                            ]}
+                            onChange={(event) => setDataset(event.target.value as "mnist" | "pneumonia")}
+                        />
+                    </div>
+                    <div className="grid gap-2">
                         <Label>Backend</Label>
                         <Select
                             value={backend}
@@ -73,6 +88,17 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                         <Label>Test samples (0=all)</Label>
                         <Input type="number" min={0} value={testLimit} onChange={(event) => setTestLimit(Number(event.target.value) || 0)} />
                     </div>
+                    {dataset === "pneumonia" ? (
+                        <div className="grid gap-2">
+                            <Label>Image size</Label>
+                            <Input
+                                type="number"
+                                min={16}
+                                value={pneumoniaImageSize}
+                                onChange={(event) => setPneumoniaImageSize(Number(event.target.value) || 64)}
+                            />
+                        </div>
+                    ) : null}
                     <label className="inline-flex items-end gap-2 pb-2 text-sm text-muted-foreground">
                         <input
                             type="checkbox"
@@ -96,6 +122,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                         <div className="grid gap-2 text-sm sm:grid-cols-2">
                             <p><strong>Model:</strong> {result.model_path}</p>
                             <p><strong>Backend:</strong> {result.backend}</p>
+                            <p><strong>Dataset:</strong> {result.dataset === "pneumonia" ? "Chest X-Ray" : "MNIST"}</p>
                             <p><strong>Samples:</strong> {result.samples}</p>
                             <p><strong>Accuracy:</strong> {(result.accuracy * 100).toFixed(2)}%</p>
                         </div>
@@ -103,7 +130,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted/60 text-muted-foreground">
                                     <tr>
-                                        <th className="px-3 py-2">Digit</th>
+                                        <th className="px-3 py-2">Class</th>
                                         <th className="px-3 py-2">Accuracy</th>
                                         <th className="px-3 py-2">Correct</th>
                                         <th className="px-3 py-2">Total</th>
@@ -111,8 +138,8 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                                 </thead>
                                 <tbody>
                                     {result.per_class.map((item) => (
-                                        <tr key={item.digit} className="border-t border-border">
-                                            <td className="px-3 py-2 font-medium">{item.digit}</td>
+                                        <tr key={item.class_id} className="border-t border-border">
+                                            <td className="px-3 py-2 font-medium">{item.class_name}</td>
                                             <td className="px-3 py-2">{(item.accuracy * 100).toFixed(1)}%</td>
                                             <td className="px-3 py-2">{item.correct}</td>
                                             <td className="px-3 py-2">{item.total}</td>

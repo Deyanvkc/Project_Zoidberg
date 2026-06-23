@@ -182,7 +182,7 @@ class HierarchicalClassifier:
         Returns:
             Le Path du dossier ecrit.
         """
-        # Import local pour eviter une dependance circulaire avec model_io
+        # Import local pour eviter de charger la persistance CNN si inutilisee.
         # qui peut elle-meme importer src.models.* indirectement.
         from model_io import save_model
 

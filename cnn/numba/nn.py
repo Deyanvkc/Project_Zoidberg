@@ -21,7 +21,8 @@ class NeuralNetwork:
               on_step=None, on_epoch_end=None,
               start_epoch: int = 0, start_step: int = 0,
               batch_size: int = 1, shuffle: bool = True,
-              epoch_limit: int | None = None):
+              epoch_limit: int | None = None,
+              sample_weights=None):
         """Train the network.
 
         Args:
@@ -38,8 +39,13 @@ class NeuralNetwork:
                          epoch (except the resume epoch, which keeps its order).
             epoch_limit: if set, only use the first ``epoch_limit`` samples of
                          the (shuffled) pool each epoch.
+            sample_weights: optional per-sample loss/gradient multiplier.
         """
         data_nb = len(dataset)
+        if sample_weights is not None and len(sample_weights) != data_nb:
+            raise ValueError(
+                f"sample_weights length mismatch: {len(sample_weights)} vs {data_nb}"
+            )
         effective_epoch_nb = min(epoch_limit, data_nb) if epoch_limit is not None else data_nb
         effective_batch = max(1, min(batch_size, effective_epoch_nb))
 
@@ -72,6 +78,10 @@ class NeuralNetwork:
                 )
                 computed_derivative = computed_error["derivative"]
                 computed_loss = computed_error["loss"]
+                if sample_weights is not None:
+                    weight = float(sample_weights[idx])
+                    computed_loss *= weight
+                    computed_derivative = _scale_gradient(computed_derivative, weight)
                 epoch_loss += computed_loss
                 steps_counted += 1
 
@@ -101,3 +111,9 @@ class NeuralNetwork:
                 if result is None:
                     return
                 learning_rate = float(result)
+
+
+def _scale_gradient(gradient, weight: float):
+    if isinstance(gradient, list):
+        return [_scale_gradient(value, weight) for value in gradient]
+    return gradient * weight

@@ -42,30 +42,32 @@ data/chest_Xray/
 Les sous-classes `VIRUS` / `BACTERIA` sont encodées dans le nom de fichier
 (`person_<id>_virus_<n>.jpeg` ou `person_<id>_bacteria_<n>.jpeg`).
 
-## Statistiques (à reporter ici après exécution du notebook)
+## Statistiques
 
 ### Volume par split × classe
 
 | Split | NORMAL | PNEUMONIA (VIRUS / BACTERIA) | Total |
 |---|---|---|---|
-| `train` | _à mesurer_ | _à mesurer_ | _à mesurer_ |
-| `val`   | _à mesurer_ | _à mesurer_ | _à mesurer_ |
-| `test`  | _à mesurer_ | _à mesurer_ | _à mesurer_ |
+| `train` | 1 341 | 3 875 (1 345 / 2 530) | 5 216 |
+| `val`   | 8     | 8 (0 / 8)             | 16 |
+| `test`  | 234   | 390 (148 / 242)       | 624 |
 
-Source : `notebooks/outputs/01_eda_pneumonia/inventory.csv`.
+Source : recomptage local de `data/chest_Xray/` sur les fichiers
+`.jpg` / `.jpeg` / `.png`.
 
 ### Résolutions
 
 | Classe | width médiane | height médiane | min | max |
 |---|---|---|---|---|
-| NORMAL    | _à mesurer_ | _à mesurer_ | _à mesurer_ | _à mesurer_ |
-| PNEUMONIA | _à mesurer_ | _à mesurer_ | _à mesurer_ | _à mesurer_ |
+| NORMAL    | 1 654 | 1 323 | 912×496 | 2 916×2 713 |
+| PNEUMONIA | 1 160 | 776   | 384×127 | 2 772×2 304 |
 
-> Cible actuelle des modèles LR/MLP : 64×64. Si la médiane est largement
-> supérieure, tester 128×128 ou 224×224 a du sens — mais coûte beaucoup plus
-> en temps de calcul (4× plus de paramètres pour la LR à 128, 16× à 224).
+> Cible actuelle des modèles LR/MLP/CNN from-scratch : 64×64 par défaut.
+> Les images sources sont largement plus grandes ; tester 128×128 ou 224×224
+> peut avoir du sens pour le CNN, mais coûte beaucoup plus en temps de calcul
+> et en mémoire.
 
-Source : `notebooks/outputs/01_eda_pneumonia/resolution_stats.csv`.
+Source : recomptage local avec Pillow sur `data/chest_Xray/`.
 
 ### Déséquilibre des classes
 
@@ -93,15 +95,17 @@ Le dossier `val/` du dataset Kaggle ne contient que **16 images** (8 NORMAL + 8 
 Décisions prises à l'issue de l'analyse exploratoire :
 
 1. **Conversion en niveaux de gris** (`Image.convert('L')`) — la couleur n'apporte rien sur radiographie.
-2. **Redimensionnement** à 64×64 pour LR/MLP, à confirmer pour le CNN.
-3. **Normalisation** par division par 255 → ∈ [0, 1]. À comparer avec mean/std si l'histogramme d'intensité par classe montre un décalage marqué.
-4. **Augmentation** cohérente médicalement (à implémenter) :
-   - rotations légères (±5°)
-   - translations (±5 px)
+2. **Redimensionnement** à 64×64 par défaut pour LR/MLP/CNN from-scratch.
+3. **Normalisation** par division par 255 → ∈ [0, 1].
+4. **Augmentation** cohérente médicalement (`src/dataset/augmentation.py`) :
+   - rotations légères (jusqu'à ±10° dans le script CNN)
+   - translations (jusqu'à ±4 px dans le script CNN)
    - variations de luminosité / contraste
+   - flou léger
    - **pas** de miroir horizontal (asymétrie cardiaque)
    - **pas** de miroir vertical (jamais cohérent)
-5. **Gestion du déséquilibre** : oversampling de la classe minoritaire OU pondération de la BCE.
+5. **Gestion du déséquilibre** : oversampling de la classe minoritaire,
+   undersampling de la classe majoritaire, ou calcul de poids de classe.
 
 ## Risques d'apprentissage parasite
 

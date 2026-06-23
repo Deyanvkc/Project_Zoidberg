@@ -1,5 +1,9 @@
 data/*
 checkpoints/*
+!checkpoints/baseline/
+!checkpoints/baseline/*.json
+!checkpoints/mlp/
+!checkpoints/mlp/*.json
 __pycache__
 apps/web/node_modules/
 apps/web/dist/
@@ -12,3 +16,4 @@ mnist_model*
 # Notebooks
 **/.ipynb_checkpoints/
 notebooks/outputs/
+grading-criteria.txt

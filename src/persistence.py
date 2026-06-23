@@ -1,7 +1,7 @@
-"""Sauvegarde / chargement unifies pour les 3 algorithmes.
+"""Sauvegarde / chargement unifies pour les algorithmes du projet.
 
 Permet d'ecrire ``load_model_unified(path)`` qui detecte automatiquement
-le format (LR, MLP, CNN) et retourne une instance prete a appeler
+le format (LR, MLP, CNN, SOM) et retourne une instance prete a appeler
 ``evaluate(X, y)``.
 
 Formats supportes :
@@ -9,7 +9,8 @@ Formats supportes :
 1. **Baseline LR legacy** : ``{"W": [...], "B": float}`` (cf. ``models/baseline/*.json``)
 2. **MLP legacy** : ``{"W1": [...], "B1": [...], "W2": [...], "B2": float}`` (cf. ``models/mlp/*.json``)
 3. **CNN format_version 2** : ``{"format_version": 2, "backend": ..., "layers": [...]}``
-4. **HierarchicalClassifier** : dossier contenant ``cascade_meta.json``
+4. **SOM format_version 1** : ``{"model_type": "som", "weights": [...]}``
+5. **HierarchicalClassifier** : dossier contenant ``cascade_meta.json``
 
 API :
 
@@ -25,8 +26,153 @@ from pathlib import Path
 from typing import Any
 
 
+def _resolve_json_path(path):
+    json_path = Path(path)
+    if json_path.suffix != ".json":
+        json_path = json_path.with_suffix(".json")
+    return json_path
+
+
+def _resolve_session_path(json_path: Path) -> Path:
+    return json_path.with_name(f"{json_path.stem}_session.json")
+
+
+def _layer_type_name(layer):
+    layer_name = layer.__class__.__name__
+    if layer_name == "FlatterLayer":
+        return "FlattenLayer"
+    return layer_name
+
+
+def _backend_from_network(network):
+    module_name = network.__class__.__module__
+    if module_name.startswith("cnn.numba"):
+        return "numba"
+    for layer in getattr(network, "layers", []):
+        layer_module = layer.__class__.__module__
+        if "np_backend" in layer_module:
+            return "numpy"
+        if "numba" in layer_module:
+            return "numba"
+    return "python"
+
+
+def _load_cnn_backend(backend):
+    from src.models.cnn import load_backend_by_name
+
+    return load_backend_by_name(backend)
+
+
+def save_model(network, path):
+    """Save a CNN network checkpoint in format_version 2."""
+    json_path = _resolve_json_path(path)
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+
+    backend = _backend_from_network(network)
+    layers_payload = []
+
+    for layer in network.layers:
+        layer_type = _layer_type_name(layer)
+        if not hasattr(layer, "get_config"):
+            raise ValueError(
+                f"Layer '{layer_type}' does not implement get_config(). "
+                "Add get_config() / from_config() to make it serialisable."
+            )
+        layer_payload = {"type": layer_type}
+        layer_payload.update(layer.get_config())
+        layers_payload.append(layer_payload)
+
+    problem_type = network.helpers.problem_type
+    if hasattr(problem_type, "value"):
+        problem_type = problem_type.value
+
+    payload = {
+        "format_version": 2,
+        "backend": backend,
+        "problem_type": problem_type,
+        "layers": layers_payload,
+    }
+
+    with json_path.open("w", encoding="utf-8") as file:
+        json.dump(payload, file)
+
+    return json_path
+
+
+def load_model(path, backend=None, use_numba=None):
+    """Load a CNN network checkpoint in format_version 2."""
+    json_path = _resolve_json_path(path)
+
+    with json_path.open("r", encoding="utf-8") as file:
+        payload = json.load(file)
+
+    saved_backend = payload["backend"]
+    selected_backend = backend if backend is not None else saved_backend
+    if use_numba is not None:
+        selected_backend = "numba" if use_numba else "python"
+
+    backend_module = _load_cnn_backend(selected_backend)
+    NeuralNetwork = backend_module["NeuralNetwork"]
+    ProblemType = backend_module["ProblemType"]
+
+    layer_registry: dict = {
+        name: backend_module[name]
+        for name in ("ConvolutionalLayer", "PoolingLayer", "FlattenLayer",
+                     "FullyConnectedLayer", "ReLULayer")
+        if name in backend_module
+    }
+
+    layers = []
+    for layer_payload in payload["layers"]:
+        layer_type = layer_payload["type"]
+        cls = layer_registry.get(layer_type)
+        if cls is None:
+            raise ValueError(
+                f"Unknown layer type '{layer_type}'. "
+                "Register it in the backend module and implement from_config()."
+            )
+        if not hasattr(cls, "from_config"):
+            raise ValueError(
+                f"Layer class '{layer_type}' does not implement from_config(). "
+                "Add get_config() / from_config() to make it deserialisable."
+            )
+        cfg = {k: v for k, v in layer_payload.items() if k != "type"}
+        layers.append(cls.from_config(cfg))
+
+    problem_type = ProblemType(payload["problem_type"])
+    return NeuralNetwork(layers=layers, problem_type=problem_type)
+
+
+def save_training_state(network, path, *, training_meta: dict | None = None):
+    """Save CNN weights and training session metadata."""
+    model_path = save_model(network, path)
+    session_path = _resolve_session_path(model_path)
+    payload = {
+        "model_path": str(model_path),
+        "training_meta": training_meta or {},
+    }
+    with session_path.open("w", encoding="utf-8") as f:
+        json.dump(payload, f)
+    return model_path, session_path
+
+
+def load_training_state(path, backend=None):
+    """Load CNN weights and optional training session metadata."""
+    json_path = _resolve_json_path(path)
+    network = load_model(json_path, backend=backend)
+
+    session_path = _resolve_session_path(json_path)
+    training_meta: dict = {}
+    if session_path.exists():
+        with session_path.open("r", encoding="utf-8") as f:
+            payload = json.load(f)
+        training_meta = payload.get("training_meta", {})
+
+    return network, training_meta
+
+
 def _detect_format(path: Path) -> str:
-    """Renvoie le type de format detecte : 'baseline', 'mlp', 'cnn', 'cascade'."""
+    """Renvoie le type de format detecte : 'baseline', 'mlp', 'cnn', 'som', 'cascade'."""
     if path.is_dir():
         if (path / "cascade_meta.json").exists():
             return "cascade"
@@ -47,6 +193,8 @@ def _detect_format(path: Path) -> str:
     if isinstance(payload, dict):
         if payload.get("format_version") == 2 and "layers" in payload:
             return "cnn"
+        if payload.get("model_type") == "som":
+            return "som"
         if "W1" in payload and "W2" in payload:
             return "mlp"
         if "W" in payload and "B" in payload:
@@ -63,7 +211,8 @@ def load_model_unified(path: str | Path):
 
     Returns:
         Instance de ``BaselineModel`` / ``MLP`` / CNN ``NeuralNetwork`` /
-        ``HierarchicalClassifier`` — tous exposent ``evaluate(X, y) -> dict``.
+        ``SelfOrganizingMap`` / ``HierarchicalClassifier`` — tous exposent
+        ``evaluate(X, y) -> dict``.
     """
     p = Path(path)
     fmt = _detect_format(p)
@@ -92,8 +241,11 @@ def load_model_unified(path: str | Path):
         return m
 
     if fmt == "cnn":
-        from model_io import load_model
         return load_model(p)
+
+    if fmt == "som":
+        from src.models.som import SelfOrganizingMap
+        return SelfOrganizingMap.load(p)
 
     if fmt == "cascade":
         from src.models.hierarchical import HierarchicalClassifier
@@ -103,5 +255,5 @@ def load_model_unified(path: str | Path):
 
 
 def detect_model_type(path: str | Path) -> str:
-    """Helper public : renvoie 'baseline' / 'mlp' / 'cnn' / 'cascade'."""
+    """Helper public : renvoie 'baseline' / 'mlp' / 'cnn' / 'som' / 'cascade'."""
     return _detect_format(Path(path))

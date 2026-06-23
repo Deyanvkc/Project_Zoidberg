@@ -1,98 +1,95 @@
-# Métriques & justification du ROC-AUC (issue #26)
+# Metrics Rationale
 
-> Pourquoi l'accuracy seule ne suffit pas ici, ce que mesure le ROC-AUC, et
-> quand le préférer (ou non).
+This project evaluates pneumonia detection as a medical screening task, not as
+a generic image classification leaderboard. The positive class is `PNEUMONIA`
+and the most expensive error is a false negative: a sick patient classified as
+`NORMAL`.
 
-Code from-scratch : [`src/metrics.py`](../src/metrics.py) — comparé à
-scikit-learn dans [`tests/test_metrics.py`](../tests/test_metrics.py).
+Code from scratch: [`src/metrics.py`](../src/metrics.py), with reference checks
+in [`tests/test_metrics.py`](../tests/test_metrics.py).
 
----
+## Why Accuracy Is Not Enough
 
-## 1. Le problème : accuracy trompeuse sur données déséquilibrées
+The training split is about 74% `PNEUMONIA`. A model that always predicts
+`PNEUMONIA` can therefore obtain a superficially decent accuracy without
+learning a useful medical decision rule.
 
-Le train est à **74 % PNEUMONIA**. Un modèle qui répond *toujours
-« PNEUMONIA »* obtient donc **74 % d'accuracy** sans rien apprendre — c'est la
-*majority baseline*. L'accuracy récompense ce comportement inutile.
+Errors are also asymmetric:
 
-Pire, en contexte médical les erreurs ne sont **pas symétriques** :
+- False negative: a real pneumonia is missed. This is clinically expensive.
+- False positive: a healthy patient is flagged. This usually means extra review.
 
-- **Faux négatif** (rater une vraie pneumonie) → patient renvoyé chez lui,
-  coût potentiellement vital.
-- **Faux positif** (alerter à tort) → un examen de plus, coût faible.
+So the final choice must prioritize `PNEUMONIA` recall, then check whether the
+false-positive rate is acceptable.
 
-On veut donc un **recall PNEUMONIA élevé** d'abord, et des métriques qui voient
-la classe minoritaire. D'où le panel complet plutôt qu'un seul chiffre.
+## Implemented Metrics
 
----
-
-## 2. Le panel implémenté
-
-| Métrique | Question à laquelle elle répond | Fonction |
+| Metric | Question answered | Function |
 |---|---|---|
-| Accuracy | % global correct (à manier avec prudence) | `accuracy` |
-| Matrice de confusion | qui est confondu avec qui | `confusion_matrix` |
-| Precision | parmi les « PNEUMONIA » prédits, combien le sont vraiment | `precision_recall_f1` |
-| **Recall** | parmi les vraies PNEUMONIA, combien on en attrape | `precision_recall_f1` |
-| F1 | compromis precision/recall (moyenne harmonique) | `precision_recall_f1` |
-| macro / weighted avg | agrégation multi-classes | `precision_recall_f1` |
-| Courbe ROC + **AUC** | qualité du *classement* sur tous les seuils | `roc_curve`, `roc_auc` |
-| Courbe PR + AP | idem mais focalisée sur la classe positive | `precision_recall_curve`, `average_precision` |
+| Accuracy | Overall percentage correct, used only as a sanity check | `accuracy` |
+| Confusion matrix | Which classes are confused | `confusion_matrix` |
+| Precision | Of predicted pneumonia cases, how many are real | `precision_recall_f1` |
+| Recall | Of real pneumonia cases, how many are detected | `precision_recall_f1` |
+| F1 | Harmonic mean of precision and recall | `precision_recall_f1` |
+| Macro / weighted averages | Multi-class summaries | `precision_recall_f1` |
+| ROC curve + AUC | Ranking quality across thresholds | `roc_curve`, `roc_auc` |
+| PR curve + AP | Positive-class performance under imbalance | `precision_recall_curve`, `average_precision` |
 
-`classification_report` agrège tout en un dict (utilisable en JSON par l'API).
+`classification_report` combines these outputs in a JSON-compatible dict for
+the API, notebooks, and final report.
 
----
+## Primary Decision Rule
 
-## 3. Ce que mesure le ROC-AUC
+Use validation or cross-validation to select the model that gives the best
+trade-off in this order:
 
-La courbe **ROC** trace, pour **tous les seuils** de décision possibles :
+1. High `PNEUMONIA` recall.
+2. Acceptable `NORMAL` precision and false-positive rate.
+3. Strong macro F1, so class imbalance is visible.
+4. ROC-AUC and Average Precision as threshold-independent checks.
+5. Accuracy only as a secondary sanity check.
 
-- en abscisse le **taux de faux positifs** : `FPR = FP / (FP + TN)`
-- en ordonnée le **taux de vrais positifs** (= recall) : `TPR = TP / (TP + FN)`
+The final report should then evaluate the selected checkpoint once on the
+official `data/chest_xray/test` or `data/chest_Xray/test` split.
 
-L'**AUC** est l'aire sous cette courbe (calculée par trapèzes dans
-`roc_auc`). Interprétation probabiliste exacte et très parlante :
+## What ROC-AUC Measures
 
-> **L'AUC = probabilité qu'un positif tiré au hasard reçoive un score plus
-> élevé qu'un négatif tiré au hasard.**
+The ROC curve evaluates every possible decision threshold:
 
-- AUC = 1.0 → séparation parfaite
-- AUC = 0.5 → aléatoire (la diagonale)
-- AUC < 0.5 → le modèle classe à l'envers
+- `FPR = FP / (FP + TN)` on the x-axis,
+- `TPR = TP / (TP + FN)` on the y-axis.
 
-### Pourquoi c'est utile ici
+The AUC is the area under that curve. A useful interpretation:
 
-1. **Indépendant du seuil.** L'accuracy fige le seuil à 0.5 ; l'AUC évalue la
-   capacité à *ordonner* les cas, qu'on choisisse ensuite un seuil prudent
-   (recall ↑) ou strict. On peut régler le seuil après coup selon le coût
-   clinique sans ré-entraîner.
-2. **Indépendant de la prévalence (du déséquilibre).** FPR et TPR sont des taux
-   *par classe* : ajouter des NORMAL ne gonfle pas l'AUC artificiellement,
-   contrairement à l'accuracy.
-3. **Une seule valeur comparable** entre LR, MLP, CNN, cascade — d'où son usage
-   comme colonne pivot du tableau final (notebook 08).
+> AUC is the probability that a random positive sample receives a higher score
+> than a random negative sample.
 
----
+Meaning:
 
-## 4. Limites & quand préférer la PR-AUC
+- `1.0`: perfect ranking,
+- `0.5`: random ranking,
+- `< 0.5`: inverted ranking.
 
-Le ROC peut rester **optimiste** quand le négatif est ultra-majoritaire : un
-gros `TN` maintient un FPR faible même avec beaucoup de FP en valeur absolue.
-Quand on se soucie surtout de la **classe positive rare**, la **courbe
-Precision-Recall** et son aire (**Average Precision**, `average_precision`)
-sont plus sévères et plus informatives.
+ROC-AUC is useful because it does not lock the model to a `0.5` threshold.
+That matters medically: after training, the threshold can be adjusted to favor
+recall if false negatives are too costly.
 
-**Règle pratique du projet :**
+## Average Precision
 
-- comparer les modèles → **ROC-AUC** (seuil-indépendant, prévalence-indépendant) ;
-- décider du seuil de déploiement → regarder **recall PNEUMONIA** et la
-  **courbe PR** ;
-- ne jamais conclure sur l'**accuracy seule**.
+ROC-AUC can be optimistic on imbalanced datasets. Average Precision summarizes
+the precision-recall curve, focusing on the positive class. For this project,
+AP is a required companion to ROC-AUC, not a replacement for recall.
 
----
+## Final Report Template
 
-## 5. Vérification
+For every final algorithm row, include at least:
 
-Les implémentations from-scratch sont comparées à scikit-learn (référence) sur
-un cas binaire et un cas multi-classes dans `tests/test_metrics.py`, plus des
-cas limites (classification triviale, déséquilibre extrême). `pytest
-tests/test_metrics.py` doit être vert.
+| Algorithm | Split protocol | Accuracy | Recall PNEUMONIA | Macro F1 | ROC-AUC | Average Precision | Checkpoint |
+|---|---|---:|---:|---:|---:|---:|---|
+
+For the selected best model, also include:
+
+- confusion matrix on the official test split,
+- exact threshold if it differs from `0.5`,
+- seed and hyperparameters used to train the checkpoint,
+- short explanation of why the recall/precision trade-off is acceptable.

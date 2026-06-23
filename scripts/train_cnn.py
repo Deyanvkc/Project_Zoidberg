@@ -36,7 +36,11 @@ if str(_REPO_ROOT) not in sys.path:
 
 import train_mnist  # noqa: E402 — reuse load_backend, compute_fc_input_size, etc.
 from model_io import save_training_state  # noqa: E402
+from src.dataset.balancing import compute_class_weights, oversample_minority, undersample_majority  # noqa: E402
 from src.dataset.loader import PneumoniaDataset  # noqa: E402
+from src.dataset.splits import stratified_train_val_split  # noqa: E402
+from src.experiments import log_run  # noqa: E402
+from src.metrics import classification_report  # noqa: E402
 
 
 # Specs par defaut adaptees a 64x64. La taille FC est calculee par
@@ -102,6 +106,18 @@ def _one_hot(label: int, n_classes: int) -> list[float]:
     return v
 
 
+def _default_augmentations(augment: bool) -> list:
+    if not augment:
+        return []
+    return [
+        ("rotation",    {"max_angle": 10,             "p": 0.7}),
+        ("translation", {"max_shift": 4,              "p": 0.5}),
+        ("brightness",  {"factor_range": (0.85, 1.15), "p": 0.6}),
+        ("contrast",    {"factor_range": (0.85, 1.15), "p": 0.6}),
+        ("blur",        {"max_radius": 0.6,           "p": 0.3}),
+    ]
+
+
 def _resolve_dataset_root(split: str) -> Path:
     """Trouve data/chest_xray ou data/chest_Xray (les deux orthographes acceptees)."""
     for name in ("chest_Xray", "chest_xray"):
@@ -135,15 +151,7 @@ def load_pneumonia_split(
     root = _resolve_dataset_root(split)
 
     # Augmentations par defaut pour le mode --augment
-    augmentations: list = []
-    if augment:
-        augmentations = [
-            ("rotation",    {"max_angle": 10,             "p": 0.7}),
-            ("translation", {"max_shift": 4,              "p": 0.5}),
-            ("brightness",  {"factor_range": (0.85, 1.15), "p": 0.6}),
-            ("contrast",    {"factor_range": (0.85, 1.15), "p": 0.6}),
-            ("blur",        {"max_radius": 0.6,           "p": 0.3}),
-        ]
+    augmentations = _default_augmentations(augment)
 
     ds = PneumoniaDataset(
         root=root,
@@ -180,6 +188,137 @@ def load_pneumonia_split(
     return X, y_onehot, y_raw
 
 
+def _load_indices(ds: PneumoniaDataset, indices: list[int]) -> tuple[list, list[int]]:
+    X: list = []
+    y: list[int] = []
+    for idx in indices:
+        xi, yi = ds[idx]
+        X.append(xi)
+        y.append(yi)
+    return X, y
+
+
+def _limit_indices_stratified(
+    indices: list[int],
+    labels: list[int],
+    limit: int | None,
+    seed: int,
+) -> list[int]:
+    if limit is None or limit >= len(indices):
+        return list(indices)
+
+    rng = random.Random(seed)
+    by_class: dict[int, list[int]] = {}
+    for idx in indices:
+        by_class.setdefault(labels[idx], []).append(idx)
+
+    per_class = max(1, limit // len(by_class))
+    keep: list[int] = []
+    for class_indices in by_class.values():
+        shuffled = list(class_indices)
+        rng.shuffle(shuffled)
+        keep.extend(shuffled[:per_class])
+    rng.shuffle(keep)
+    return keep
+
+
+def load_pneumonia_train_val(
+    image_size: int = 64,
+    n_classes: int = 2,
+    augment: bool = False,
+    balance: str | None = None,
+    train_limit: int | None = None,
+    val_ratio: float = 0.15,
+    seed: int = 42,
+    verbose: bool = True,
+):
+    """Charge `train/` en sous-ensembles train et validation stratifies.
+
+    Le split est fait avant augmentation et balancing pour eviter toute fuite
+    de donnees vers la validation. L'augmentation et le balancing ne
+    s'appliquent qu'au sous-ensemble d'entrainement.
+    """
+    root = _resolve_dataset_root("train")
+
+    index_ds = PneumoniaDataset(
+        root=root,
+        image_size=image_size,
+        output_format="tensor3d",
+        n_classes=n_classes,
+        augmentations=[],
+        balance_strategy=None,
+        seed=seed,
+        verbose=False,
+    )
+    labels = [label for _, label in index_ds._file_index]
+    train_idx, val_idx = stratified_train_val_split(labels, val_ratio=val_ratio, seed=seed)
+    train_idx = _limit_indices_stratified(train_idx, labels, train_limit, seed)
+
+    train_ds = PneumoniaDataset(
+        root=root,
+        image_size=image_size,
+        output_format="tensor3d",
+        n_classes=n_classes,
+        augmentations=_default_augmentations(augment),
+        balance_strategy=None,
+        seed=seed,
+        verbose=False,
+    )
+    val_ds = PneumoniaDataset(
+        root=root,
+        image_size=image_size,
+        output_format="tensor3d",
+        n_classes=n_classes,
+        augmentations=[],
+        balance_strategy=None,
+        seed=seed,
+        verbose=False,
+    )
+
+    tr_X, tr_raw = _load_indices(train_ds, train_idx)
+    va_X, va_raw = _load_indices(val_ds, val_idx)
+
+    if balance == "oversample":
+        tr_X, tr_raw = oversample_minority(tr_X, tr_raw, seed=seed, verbose=verbose)
+    elif balance == "undersample":
+        tr_X, tr_raw = undersample_majority(tr_X, tr_raw, seed=seed, verbose=verbose)
+    elif balance == "class_weight":
+        weights = compute_class_weights(tr_raw)
+        if verbose:
+            print(f"[loader] class_weights = {weights}")
+    elif balance is not None:
+        raise ValueError(f"balance_strategy invalide : {balance}")
+
+    if verbose:
+        print(
+            f"[split] train={len(tr_X)} validation={len(va_X)} "
+            f"val_ratio={val_ratio}"
+        )
+
+    tr_y = [_one_hot(lab, n_classes) for lab in tr_raw]
+    va_y = [_one_hot(lab, n_classes) for lab in va_raw]
+    return tr_X, tr_y, tr_raw, va_X, va_y, va_raw
+
+
+def _classification_report_for_network(network, X: list, y: list[int], n_classes: int) -> dict:
+    y_pred: list[int] = []
+    y_proba: list[float] | None = [] if n_classes == 2 else None
+    for sample in X:
+        out = network.predict(sample)
+        pred = train_mnist.argmax(out)
+        y_pred.append(pred)
+        if y_proba is not None:
+            y_proba.append(float(out[1]))
+    class_names = ["NORMAL", "PNEUMONIA"] if n_classes == 2 else ["NORMAL", "VIRUS", "BACTERIA"]
+    return classification_report(
+        y,
+        y_pred,
+        y_proba=y_proba,
+        n_classes=n_classes,
+        class_names=class_names[:n_classes],
+    )
+
+
 # --- Training principal ------------------------------------------------
 
 def train_pneumonia(
@@ -193,6 +332,7 @@ def train_pneumonia(
     balance: str | None = None,
     train_limit: int | None = None,
     test_limit: int | None = None,
+    val_ratio: float = 0.15,
     output_path: str | None = None,
     seed: int = 42,
     early_stop_patience: int = 5,
@@ -214,13 +354,18 @@ def train_pneumonia(
     )
 
     print("[load] train ...")
-    tr_X, tr_y, tr_raw = load_pneumonia_split(
-        "train",
+    tr_X, tr_y, tr_raw, va_X, _, va_raw = load_pneumonia_train_val(
         image_size=image_size, n_classes=n_classes,
         augment=augment, balance=balance,
-        limit=train_limit, seed=seed,
+        train_limit=train_limit, val_ratio=val_ratio, seed=seed,
     )
     print(f"[load] train: {len(tr_X)} images")
+    print(f"[load] validation: {len(va_X)} images")
+    sample_weights = None
+    if balance == "class_weight":
+        class_weights = compute_class_weights(tr_raw)
+        sample_weights = [class_weights[label] for label in tr_raw]
+        print(f"[train] sample class weights enabled: {class_weights}")
 
     print("[load] test ...")
     te_X, _, te_raw = load_pneumonia_split(
@@ -243,10 +388,10 @@ def train_pneumonia(
     }
 
     def _on_epoch_end(epoch: int, mean_loss: float, lr: float):
-        acc = train_mnist.evaluate_accuracy(network, te_X, te_raw)
+        acc = train_mnist.evaluate_accuracy(network, va_X, va_raw)
         state["epoch_losses"].append(float(mean_loss))
         state["epoch_accuracies"].append(float(acc))
-        print(f"[epoch {epoch + 1}/{epochs}] mean_loss={mean_loss:.4f} test_acc={acc * 100:.2f}%")
+        print(f"[epoch {epoch + 1}/{epochs}] mean_loss={mean_loss:.4f} val_acc={acc * 100:.2f}%")
 
         if on_epoch_end is not None:
             cb_lr = on_epoch_end(epoch, mean_loss, lr, acc)
@@ -276,12 +421,14 @@ def train_pneumonia(
         on_epoch_end=_on_epoch_end,
         batch_size=batch_size,
         shuffle=True,
+        sample_weights=sample_weights,
     )
     elapsed = time.monotonic() - t0
     print(f"[train] termine en {elapsed:.1f}s")
 
     # Final eval
-    acc = train_mnist.evaluate_accuracy(network, te_X, te_raw)
+    report = _classification_report_for_network(network, te_X, te_raw, n_classes)
+    acc = report["accuracy"]
     print(f"[done] test accuracy finale = {acc * 100:.2f}%")
 
     if output_path:
@@ -294,11 +441,38 @@ def train_pneumonia(
             "batch_size": batch_size,
             "augment": augment,
             "balance": balance,
+            "val_ratio": val_ratio,
             "image_size": image_size,
             "n_classes": n_classes,
         }
         save_training_state(network, output_path, training_meta=meta)
         print(f"[save] checkpoint ecrit dans {output_path}.json")
+
+    log_run({
+        "algo": f"cnn_{backend['name']}",
+        "dataset": "pneumonia",
+        "seed": seed,
+        "epochs": epochs,
+        "lr": learning_rate,
+        "batch_size": batch_size,
+        "image_size": image_size,
+        "train_limit": train_limit,
+        "test_limit": test_limit,
+        "val_ratio": val_ratio,
+        "backend": backend["name"],
+        "n_classes": n_classes,
+        "activation": "relu",
+        "hidden": "",
+        "augment": augment,
+        "balance": balance or "none",
+        "accuracy": report["accuracy"],
+        "recall_pneumonia": report["per_class"].get(1, {}).get("recall", ""),
+        "f1_macro": report["macro_avg"]["f1"],
+        "auc": report["roc_auc"],
+        "duration_sec": round(elapsed, 3),
+        "checkpoint_path": f"{output_path}.json" if output_path else "",
+        "notes": "",
+    })
 
     return network, acc
 
@@ -319,6 +493,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--train-limit", type=int, default=None,
                    help="limite le nombre d'images train (smoke / convergence test).")
     p.add_argument("--test-limit", type=int, default=None)
+    p.add_argument("--val-ratio", type=float, default=0.15,
+                   help="ratio de validation stratifie preleve dans train/.")
     p.add_argument("--output", type=str, default=None,
                    help="chemin de sauvegarde (sans extension). Ex: checkpoints/cnn/cnn_pneumonia_v1")
     p.add_argument("--seed", type=int, default=42)
@@ -339,6 +515,7 @@ def main(argv: list[str] | None = None) -> None:
         balance=args.balance,
         train_limit=args.train_limit,
         test_limit=args.test_limit,
+        val_ratio=args.val_ratio,
         output_path=args.output,
         seed=args.seed,
         early_stop_patience=args.early_stop_patience,

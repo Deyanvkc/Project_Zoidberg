@@ -44,7 +44,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from PIL import Image
+from PIL import Image, ImageOps, ImageStat
 
 from src.dataset.augmentation import AugmentationPipeline
 from src.dataset.balancing import oversample_minority, undersample_majority
@@ -166,6 +166,7 @@ class PneumoniaDataset:
     def _build_index(self) -> list[tuple[Path, int]]:
         """Construit la liste des (chemin, label) selon subset + label_mode."""
         index: list[tuple[Path, int]] = []
+        skipped_unknown_subtype = 0
         normal_dir = self.root / "NORMAL"
         pneumonia_dir = self.root / "PNEUMONIA"
 
@@ -185,12 +186,16 @@ class PneumoniaDataset:
                 sub = self._detect_subtype(p.name)
                 if sub >= 0:
                     index.append((p, sub))
+                else:
+                    skipped_unknown_subtype += 1
             elif self.label_mode == "trinary":
                 sub = self._detect_subtype(p.name)
                 if sub == 0:
                     index.append((p, 1))  # VIRUS = 1
                 elif sub == 1:
                     index.append((p, 2))  # BACTERIA = 2
+                else:
+                    skipped_unknown_subtype += 1
 
         if self.verbose:
             counts: dict[int, int] = {}
@@ -201,6 +206,11 @@ class PneumoniaDataset:
                 f"[loader] root={self.root.name} subset={self.subset} "
                 f"label_mode={self.label_mode} -> {len(index)} images ({label_summary})"
             )
+            if skipped_unknown_subtype:
+                print(
+                    f"[loader] skipped_unknown_subtype={skipped_unknown_subtype} "
+                    "(filename contains neither virus nor bacteria)"
+                )
         return index
 
     # --- Chargement & preprocessing -------------------------------------
@@ -209,9 +219,19 @@ class PneumoniaDataset:
         """Lit, convertit en niveaux de gris, redimensionne. Mise en cache si activée."""
         if self.cache and path in self._cache:
             return self._cache[path]
-        img = Image.open(path).convert("L").resize(
-            (self.image_size, self.image_size), Image.BILINEAR
+        img = Image.open(path).convert("L")
+        fill = int(ImageStat.Stat(img).median[0])
+        resized = ImageOps.contain(
+            img,
+            (self.image_size, self.image_size),
+            method=Image.BILINEAR,
         )
+        canvas = Image.new("L", (self.image_size, self.image_size), fill)
+        canvas.paste(
+            resized,
+            ((self.image_size - resized.width) // 2, (self.image_size - resized.height) // 2),
+        )
+        img = canvas
         if self.cache:
             self._cache[path] = img
         return img

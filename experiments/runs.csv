@@ -1,0 +1,2 @@
+date,algo,dataset,seed,epochs,lr,batch_size,image_size,train_limit,test_limit,val_ratio,backend,n_classes,activation,hidden,augment,balance,accuracy,recall_pneumonia,f1_macro,auc,duration_sec,checkpoint_path,notes
+2026-06-15T12:52:58,cnn_python,pneumonia,42,1,0.001,2,32,4,2,0.15,python,2,relu,,False,class_weight,0.5,1.0,0.3333333333333333,1.0,98.71,/tmp/cnn_weight_smoke.json,

@@ -1,262 +1,230 @@
-"""Carte auto-organisatrice (Self-Organizing Map, Kohonen) — from-scratch.
+"""Self-organizing map implemented from scratch.
 
-Une SOM est un algorithme **non supervise** qui projette des donnees de
-grande dimension (ici des radiographies aplaties) sur une grille 2D tout en
-preservant la topologie : deux entrees proches dans l'espace d'origine
-finissent sur des cellules proches de la grille. On l'utilise pour
-*visualiser* la structure des images (clusters NORMAL / PNEUMONIA) sans jamais
-montrer les labels au modele.
-
-L'algorithme (boucle d'apprentissage, recherche du BMU, voisinage gaussien,
-decroissance du pas et du rayon) est ecrit a la main. Comme pour ``src/dataset/pca.py``,
-numpy n'est utilise que pour le stockage des tableaux et l'arithmetique
-vectorisee (distances euclidiennes) — ce ne sont pas des fonctions ML, mais
-des primitives de calcul.
-
-Principe d'un pas d'entrainement, pour une entree ``x`` :
-
-1. **BMU** : trouver la cellule ``(i*, j*)`` dont le poids est le plus proche
-   de ``x`` (distance euclidienne).
-2. **Voisinage** : pour chaque cellule ``(i, j)``, calculer une influence
-   gaussienne ``h = exp(-d_grille² / (2σ²))`` ou ``d_grille`` est la distance
-   *sur la grille* au BMU.
-3. **Mise a jour** : ``w(i,j) += lr · h · (x − w(i,j))``.
-4. ``lr`` et ``σ`` decroissent a chaque iteration (ordering global -> reglage fin).
-
-API :
-
-    from src.models.som import SelfOrganizingMap
-
-    som = SelfOrganizingMap(grid_height=10, grid_width=10, input_dim=4096, seed=42)
-    som.train(X, n_epochs=10)
-
-    coords = som.bmu(x)            # (i, j) du neurone gagnant
-    u = som.u_matrix()            # frontieres entre clusters (HxW)
-    hits = som.hit_map(X)         # densite d'activation par cellule
-    qe = som.quantization_error(X)
-
-    som.save("checkpoints/som.json")
-    som2 = SelfOrganizingMap.load("checkpoints/som.json")
+The map can be used for visualization (BMU coordinates, hit map, U-matrix,
+quantization error) and can also be labelled after training by assigning each
+unit the majority class of the training samples mapped to it.
 """
 from __future__ import annotations
 
 import json
 import math
+import random
+from collections import Counter
 from pathlib import Path
-
-import numpy as np
+from typing import Sequence
 
 
 class SelfOrganizingMap:
-    """Carte de Kohonen rectangulaire.
-
-    Args:
-        grid_height: nombre de lignes de la grille.
-        grid_width: nombre de colonnes de la grille.
-        input_dim: dimension des vecteurs d'entree.
-        learning_rate: pas d'apprentissage initial ``lr0`` (decroit).
-        radius: rayon de voisinage initial ``r0`` (decroit). Par defaut
-            ``max(H, W) / 2`` — couvre la moitie de la grille au depart.
-        seed: graine pour l'initialisation des poids et l'ordre de parcours.
-    """
+    """Rectangular Kohonen map with optional majority-label classification."""
 
     def __init__(
         self,
-        grid_height: int,
-        grid_width: int,
-        input_dim: int,
-        learning_rate: float = 0.5,
-        radius: float | None = None,
+        width: int = 8,
+        height: int = 8,
+        input_size: int | None = None,
+        learning_rate: float = 0.3,
+        sigma: float | None = None,
         seed: int = 42,
-    ) -> None:
-        if grid_height < 1 or grid_width < 1:
-            raise ValueError("grid_height et grid_width doivent etre >= 1")
-        if input_dim < 1:
-            raise ValueError("input_dim doit etre >= 1")
-
-        self.grid_height = grid_height
-        self.grid_width = grid_width
-        self.input_dim = input_dim
-        self.learning_rate = float(learning_rate)
-        self.radius = float(radius) if radius is not None else max(grid_height, grid_width) / 2.0
+    ):
+        if width < 1 or height < 1:
+            raise ValueError("width and height must be >= 1")
+        if input_size is not None and input_size < 1:
+            raise ValueError("input_size must be >= 1")
+        self.width = width
+        self.height = height
+        self.input_size = input_size
+        self.learning_rate = learning_rate
+        self.sigma = sigma if sigma is not None else max(width, height) / 2
         self.seed = seed
-
-        # RNG unique : init + permutations -> reproductibilite totale a seed fixe.
-        self._rng = np.random.default_rng(seed)
-        self.weights = self._rng.random((grid_height, grid_width, input_dim))
-
-        # Coordonnees de chaque cellule sur la grille (precalculees une fois).
-        gi, gj = np.indices((grid_height, grid_width))
-        self._grid_i = gi.astype(float)
-        self._grid_j = gj.astype(float)
-
-        # Erreur de quantification a la fin de chaque epoque (courbe de convergence).
+        self.weights: list[list[float]] = []
+        self.unit_labels: dict[str, int] = {}
+        self.default_label = 0
         self.qe_history: list[float] = []
 
-    # --- Decroissance lr / rayon ----------------------------------------
+    def _init_weights(self, input_size: int) -> None:
+        self.input_size = input_size
+        rng = random.Random(self.seed)
+        self.weights = [
+            [rng.random() for _ in range(input_size)]
+            for _ in range(self.width * self.height)
+        ]
 
-    def _decay(self, t: int, total: int) -> tuple[float, float]:
-        """Pas d'apprentissage et rayon a l'iteration ``t`` sur ``total``.
+    def _coords(self, unit_index: int) -> tuple[int, int]:
+        return unit_index % self.width, unit_index // self.width
 
-        ``lr(t) = lr0 · exp(-t / total)``.
-        ``σ(t) = r0 · exp(-t / τ)`` avec ``τ = total / ln(r0)`` (si ``r0 > 1``),
-        ce qui fait converger σ vers ~1 cellule en fin d'entrainement.
-        """
-        if total <= 0:
-            return self.learning_rate, self.radius
-        lr = self.learning_rate * math.exp(-t / total)
-        if self.radius > 1.0:
-            tau_r = total / math.log(self.radius)
-            sigma = self.radius * math.exp(-t / tau_r)
-        else:
-            sigma = self.radius * math.exp(-t / total)
-        return lr, max(sigma, 1e-6)
+    def _index(self, x: int, y: int) -> int:
+        return y * self.width + x
 
-    # --- BMU -------------------------------------------------------------
+    def _unit_key(self, unit_index: int) -> str:
+        x, y = self._coords(unit_index)
+        return f"{x},{y}"
 
-    def _bmu_idx(self, x: np.ndarray) -> tuple[int, int]:
-        """Indice ``(i, j)`` du Best-Matching Unit (sans validation)."""
-        diff = self.weights - x  # (H, W, D) par broadcast
-        dist2 = np.einsum("ijk,ijk->ij", diff, diff)  # somme des carres -> (H, W)
-        i, j = np.unravel_index(int(np.argmin(dist2)), dist2.shape)
-        return int(i), int(j)
+    @staticmethod
+    def _squared_distance(a: Sequence[float], b: Sequence[float]) -> float:
+        return sum((float(x) - float(y)) ** 2 for x, y in zip(a, b))
 
-    def bmu(self, x) -> tuple[int, int]:
-        """Coordonnees ``(ligne, colonne)`` du neurone gagnant pour ``x``."""
-        x = np.asarray(x, dtype=float)
-        if x.shape != (self.input_dim,):
-            raise ValueError(
-                f"x doit etre de dimension {self.input_dim}, recu {x.shape}"
-            )
-        return self._bmu_idx(x)
+    def best_matching_unit(self, sample: Sequence[float]) -> int:
+        if not self.weights:
+            raise ValueError("SOM weights are not initialized. Call train() first.")
+        return min(
+            range(len(self.weights)),
+            key=lambda i: self._squared_distance(sample, self.weights[i]),
+        )
 
-    # Alias usuel dans la litterature SOM.
+    def bmu(self, sample: Sequence[float]) -> tuple[int, int]:
+        """Return BMU coordinates as ``(x, y)``."""
+        return self._coords(self.best_matching_unit(sample))
+
     winner = bmu
 
-    # --- Entrainement ----------------------------------------------------
+    def train(self, X: Sequence[Sequence[float]], epochs: int = 10, verbose: bool = False) -> None:
+        if not X:
+            raise ValueError("X must contain at least one sample")
+        if epochs < 1:
+            raise ValueError("epochs must be >= 1")
+        input_size = len(X[0])
+        if self.input_size is None or not self.weights:
+            self._init_weights(input_size)
+        if self.input_size != input_size:
+            raise ValueError(f"Expected samples of size {self.input_size}, got {input_size}")
 
-    def train(self, X, n_epochs: int = 10, verbose: bool = False) -> "SelfOrganizingMap":
-        """Entraine la carte sur ``X`` pendant ``n_epochs`` passes completes.
-
-        Args:
-            X: liste de vecteurs (ou ndarray 2D) de dimension ``input_dim``.
-            n_epochs: nombre de passes sur l'ensemble des donnees.
-            verbose: log l'erreur de quantification a chaque epoque.
-        """
-        X = np.asarray(X, dtype=float)
-        if X.ndim != 2 or X.shape[1] != self.input_dim:
-            raise ValueError(
-                f"X doit etre 2D (n, {self.input_dim}), recu {X.shape}"
-            )
-
-        n = X.shape[0]
-        total = n_epochs * n
-        t = 0
+        rng = random.Random(self.seed)
+        total_steps = max(1, epochs * len(X))
+        initial_sigma = max(self.sigma, 1e-9)
+        step = 0
         self.qe_history = []
-        for epoch in range(n_epochs):
-            order = self._rng.permutation(n)
-            for idx in order:
-                x = X[idx]
-                lr, sigma = self._decay(t, total)
-                bi, bj = self._bmu_idx(x)
-                # Distance au carre sur la grille -> influence gaussienne.
-                d2 = (self._grid_i - bi) ** 2 + (self._grid_j - bj) ** 2
-                influence = np.exp(-d2 / (2.0 * sigma * sigma))  # (H, W)
-                # w += lr · h · (x − w), diffuse sur tout le voisinage.
-                self.weights += lr * influence[..., np.newaxis] * (x - self.weights)
-                t += 1
+
+        for epoch in range(epochs):
+            indices = list(range(len(X)))
+            rng.shuffle(indices)
+            for sample_index in indices:
+                sample = X[sample_index]
+                bmu = self.best_matching_unit(sample)
+                bmu_x, bmu_y = self._coords(bmu)
+                progress = step / total_steps
+                lr = self.learning_rate * math.exp(-progress)
+                sigma = initial_sigma * math.exp(-progress)
+                radius_sq = max(sigma * sigma, 1e-12)
+
+                for unit_index, weights in enumerate(self.weights):
+                    unit_x, unit_y = self._coords(unit_index)
+                    grid_dist_sq = (unit_x - bmu_x) ** 2 + (unit_y - bmu_y) ** 2
+                    influence = math.exp(-grid_dist_sq / (2 * radius_sq))
+                    if influence < 1e-6:
+                        continue
+                    for feature_index, value in enumerate(sample):
+                        weights[feature_index] += lr * influence * (float(value) - weights[feature_index])
+                step += 1
+
             qe = self.quantization_error(X)
             self.qe_history.append(qe)
             if verbose:
-                print(f"Epoque {epoch + 1}/{n_epochs} — erreur de quantification = {qe:.4f}")
-        return self
+                print(f"Epoch {epoch + 1}/{epochs} - quantization_error={qe:.4f}")
 
-    # --- Mesures / visualisation ----------------------------------------
-
-    def quantization_error(self, X) -> float:
-        """Distance euclidienne moyenne entre chaque entree et son BMU.
-
-        Plus elle est basse, mieux la carte « couvre » les donnees.
-        """
-        X = np.asarray(X, dtype=float)
+    def quantization_error(self, X: Sequence[Sequence[float]]) -> float:
         errors = []
-        for x in X:
-            bi, bj = self._bmu_idx(x)
-            errors.append(float(np.linalg.norm(x - self.weights[bi, bj])))
+        for sample in X:
+            bmu = self.best_matching_unit(sample)
+            errors.append(math.sqrt(self._squared_distance(sample, self.weights[bmu])))
         return sum(errors) / len(errors) if errors else 0.0
 
-    def map_vects(self, X) -> list[tuple[int, int]]:
-        """BMU de chaque entree — utile pour superposer les vraies classes."""
-        X = np.asarray(X, dtype=float)
-        return [self._bmu_idx(x) for x in X]
+    def map_vects(self, X: Sequence[Sequence[float]]) -> list[tuple[int, int]]:
+        return [self.bmu(sample) for sample in X]
 
-    def hit_map(self, X) -> list[list[int]]:
-        """Nombre d'entrees dont chaque cellule est le BMU (densite)."""
-        counts = [[0] * self.grid_width for _ in range(self.grid_height)]
-        for bi, bj in self.map_vects(X):
-            counts[bi][bj] += 1
+    def hit_map(self, X: Sequence[Sequence[float]]) -> list[list[int]]:
+        counts = [[0] * self.width for _ in range(self.height)]
+        for x, y in self.map_vects(X):
+            counts[y][x] += 1
         return counts
 
     def u_matrix(self) -> list[list[float]]:
-        """U-matrix : distance moyenne d'une cellule a ses voisines (8-connexite).
-
-        Les zones claires (faibles distances) sont des clusters homogenes ;
-        les cretes sombres (fortes distances) marquent les frontieres entre
-        clusters. C'est la lecture standard d'une SOM.
-        """
-        H, W = self.grid_height, self.grid_width
-        u = [[0.0] * W for _ in range(H)]
-        for i in range(H):
-            for j in range(W):
+        u = [[0.0] * self.width for _ in range(self.height)]
+        for y in range(self.height):
+            for x in range(self.width):
+                current = self.weights[self._index(x, y)]
                 dists = []
-                for di in (-1, 0, 1):
-                    for dj in (-1, 0, 1):
-                        if di == 0 and dj == 0:
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        if dx == 0 and dy == 0:
                             continue
-                        ni, nj = i + di, j + dj
-                        if 0 <= ni < H and 0 <= nj < W:
-                            dists.append(
-                                float(np.linalg.norm(self.weights[i, j] - self.weights[ni, nj]))
-                            )
-                u[i][j] = sum(dists) / len(dists) if dists else 0.0
+                        nx, ny = x + dx, y + dy
+                        if 0 <= nx < self.width and 0 <= ny < self.height:
+                            other = self.weights[self._index(nx, ny)]
+                            dists.append(math.sqrt(self._squared_distance(current, other)))
+                u[y][x] = sum(dists) / len(dists) if dists else 0.0
         return u
 
-    # --- Persistance -----------------------------------------------------
+    def fit_labels(self, X: Sequence[Sequence[float]], y: Sequence[int]) -> None:
+        if len(X) != len(y):
+            raise ValueError("X and y must have the same length")
+        if not X:
+            raise ValueError("X must contain at least one sample")
+
+        votes: dict[str, Counter] = {}
+        global_votes = Counter(int(label) for label in y)
+        self.default_label = global_votes.most_common(1)[0][0]
+        for sample, label in zip(X, y):
+            key = self._unit_key(self.best_matching_unit(sample))
+            votes.setdefault(key, Counter())[int(label)] += 1
+        self.unit_labels = {
+            key: counter.most_common(1)[0][0]
+            for key, counter in votes.items()
+        }
+
+    def predict(self, sample: Sequence[float]) -> int:
+        key = self._unit_key(self.best_matching_unit(sample))
+        return self.unit_labels.get(key, self.default_label)
+
+    def evaluate(self, X: Sequence[Sequence[float]], y: Sequence[int], class_names=None) -> dict:
+        from src.metrics import classification_report
+
+        if class_names is None:
+            class_names = ["NORMAL", "PNEUMONIA"]
+        y_pred = [self.predict(sample) for sample in X]
+        return classification_report(y, y_pred, n_classes=len(class_names), class_names=class_names)
 
     def save(self, path: str | Path) -> Path:
-        """Sauve la carte (poids + hyperparametres) dans un JSON."""
-        p = Path(path)
-        if p.suffix != ".json":
-            p = p.with_suffix(".json")
-        p.parent.mkdir(parents=True, exist_ok=True)
+        output_path = Path(path)
+        if output_path.suffix != ".json":
+            output_path = output_path.with_suffix(".json")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "format": "som-1",
-            "grid_height": self.grid_height,
-            "grid_width": self.grid_width,
-            "input_dim": self.input_dim,
+            "format_version": 1,
+            "model_type": "som",
+            "width": self.width,
+            "height": self.height,
+            "input_size": self.input_size,
             "learning_rate": self.learning_rate,
-            "radius": self.radius,
+            "sigma": self.sigma,
             "seed": self.seed,
-            "weights": self.weights.tolist(),
+            "weights": self.weights,
+            "unit_labels": self.unit_labels,
+            "default_label": self.default_label,
+            "qe_history": self.qe_history,
         }
-        with p.open("w", encoding="utf-8") as f:
+        with output_path.open("w", encoding="utf-8") as f:
             json.dump(payload, f)
-        return p
+        return output_path
 
     @classmethod
     def load(cls, path: str | Path) -> "SelfOrganizingMap":
-        p = Path(path)
-        if p.suffix != ".json":
-            p = p.with_suffix(".json")
-        with p.open(encoding="utf-8") as f:
+        input_path = Path(path)
+        if input_path.suffix != ".json":
+            input_path = input_path.with_suffix(".json")
+        with input_path.open(encoding="utf-8") as f:
             payload = json.load(f)
-        som = cls(
-            grid_height=int(payload["grid_height"]),
-            grid_width=int(payload["grid_width"]),
-            input_dim=int(payload["input_dim"]),
-            learning_rate=float(payload["learning_rate"]),
-            radius=float(payload["radius"]),
-            seed=int(payload["seed"]),
+        if payload.get("model_type") != "som":
+            raise ValueError(f"Not a SOM checkpoint: {input_path}")
+        model = cls(
+            width=payload["width"],
+            height=payload["height"],
+            input_size=payload["input_size"],
+            learning_rate=payload["learning_rate"],
+            sigma=payload["sigma"],
+            seed=payload["seed"],
         )
-        som.weights = np.array(payload["weights"], dtype=float)
-        return som
+        model.weights = payload["weights"]
+        model.unit_labels = {str(k): int(v) for k, v in payload.get("unit_labels", {}).items()}
+        model.default_label = int(payload.get("default_label", 0))
+        model.qe_history = [float(v) for v in payload.get("qe_history", [])]
+        return model

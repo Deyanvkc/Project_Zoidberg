@@ -47,10 +47,13 @@ export interface CheckpointsResponse {
 export interface EvaluateResponse {
     model_path: string;
     backend: "python" | "numpy" | "numba";
+    dataset: "mnist" | "pneumonia";
     samples: number;
     accuracy: number;
     per_class: Array<{
         digit: number;
+        class_id: number;
+        class_name: string;
         correct: number;
         total: number;
         accuracy: number;
@@ -59,9 +62,14 @@ export interface EvaluateResponse {
 
 export interface PredictResponse {
     backend: "python" | "numpy" | "numba";
+    dataset: "mnist" | "pneumonia";
     predicted_digit: number;
+    predicted_class_id: number;
+    predicted_class_name: string;
     top_k: Array<{
         digit: number;
+        class_id: number;
+        class_name: string;
         score: number;
     }>;
     probabilities: number[];

@@ -536,7 +536,7 @@ class TrainingManager:
             """
             nonlocal best_epoch_loss, patience_counter, lr_plateau_counter
 
-            acc = train_mnist.evaluate_accuracy(network, te_dataset, te_raw)
+            acc = train_mnist.evaluate_accuracy(network, monitor_dataset, monitor_raw)
 
             with self._lock:
                 self._session["last_step"] = 0
@@ -545,7 +545,7 @@ class TrainingManager:
                 epoch_accuracies.append(float(acc))
                 self._append_log_locked(
                     f"[epoch {epoch + 1}/{total_epochs}] mean_loss={mean_loss:.4f} "
-                    f"test_acc={acc * 100:.2f}%"
+                    f"{monitor_name}_acc={acc * 100:.2f}%"
                 )
 
             # --- Early stopping ---
@@ -605,6 +605,11 @@ class TrainingManager:
             return new_lr
         probe_dataset: list[Any] = []
         probe_labels: list[int] = []
+        monitor_dataset: list[Any] = []
+        monitor_raw: list[int] = []
+        monitor_name = "test"
+        final_test_dataset: list[Any] = []
+        final_test_raw: list[int] = []
         network = None
 
         def on_step(epoch: int, step: int, total_steps: int, loss: float) -> bool:
@@ -666,7 +671,7 @@ class TrainingManager:
                     f"running_loss={running_mean_loss:.4f}"
                 )
                 if probe_acc is not None:
-                    log_line += f" probe_test_acc={probe_acc * 100:.2f}%"
+                    log_line += f" probe_{monitor_name}_acc={probe_acc * 100:.2f}%"
 
                 with self._lock:
                     self._append_log_locked(log_line)
@@ -680,6 +685,8 @@ class TrainingManager:
                         "total_steps_in_epoch": current_epoch_total_steps,
                         "running_loss": running_mean_loss,
                         "probe_test_acc": probe_acc,
+                        "probe_accuracy": probe_acc,
+                        "probe_dataset": monitor_name,
                     },
                 )
 
@@ -738,21 +745,27 @@ class TrainingManager:
                 te_dataset, _, te_raw = train_mnist.build_subset(
                     te_imgs, te_lbls, te_rows, te_cols, s_test_limit
                 )
+                monitor_dataset = te_dataset
+                monitor_raw = te_raw
+                monitor_name = "test"
                 build_network_fn = lambda: train_mnist.build_network(backend_module)
             elif dataset_choice == "pneumonia":
                 # Loader unifie. balance="none" -> None pour PneumoniaDataset.
                 bal: str | None = None if pneumonia_balance == "none" else pneumonia_balance
-                tr_dataset, tr_targets, _ = train_cnn.load_pneumonia_split(
-                    "train",
+                tr_dataset, tr_targets, _, va_dataset, _, va_raw = train_cnn.load_pneumonia_train_val(
                     image_size=pneumonia_image_size,
                     n_classes=2,
                     augment=pneumonia_augment,
                     balance=bal,
-                    limit=None,  # epoch_limit slice apres
+                    train_limit=None,  # epoch_limit slice apres
+                    val_ratio=0.15,
                     seed=42,
                     verbose=False,
                 )
-                te_dataset, _, te_raw = train_cnn.load_pneumonia_split(
+                monitor_dataset = va_dataset
+                monitor_raw = va_raw
+                monitor_name = "val"
+                final_test_dataset, _, final_test_raw = train_cnn.load_pneumonia_split(
                     "test",
                     image_size=pneumonia_image_size,
                     n_classes=2,
@@ -768,9 +781,9 @@ class TrainingManager:
             else:
                 raise ValueError(f"dataset inconnu : {dataset_choice}")
 
-            probe_count = min(len(te_dataset), PROBE_MAX_SAMPLES)
-            probe_dataset = te_dataset[:probe_count]
-            probe_labels = te_raw[:probe_count]
+            probe_count = min(len(monitor_dataset), PROBE_MAX_SAMPLES)
+            probe_dataset = monitor_dataset[:probe_count]
+            probe_labels = monitor_raw[:probe_count]
 
             network = self._network if (resuming and self._network is not None) else build_network_fn()
             remaining_epochs = max(total_epochs - start_epoch, 0)
@@ -827,13 +840,26 @@ class TrainingManager:
                     epoch_limit=s_train_limit,
                 )
 
+            paused_now = self._pause_flag.is_set() if self._pause_flag is not None else False
+            stopped_now = self._stop_flag.is_set() if self._stop_flag is not None else False
+            final_test_acc: float | None = None
+            if (
+                dataset_choice == "pneumonia"
+                and not paused_now
+                and not stopped_now
+                and final_test_dataset
+            ):
+                final_test_acc = train_mnist.evaluate_accuracy(
+                    network, final_test_dataset, final_test_raw
+                )
+
             with self._lock:
                 self._network = network
                 if s_save_path:
                     set_model_cache(network, s_save_path, backend_from_network(network))
 
-                paused = self._pause_flag.is_set() if self._pause_flag is not None else False
-                stopped = self._stop_flag.is_set() if self._stop_flag is not None else False
+                paused = paused_now
+                stopped = stopped_now
 
                 if paused:
                     self._session["is_paused"] = True
@@ -852,6 +878,10 @@ class TrainingManager:
                     final_event = "stopped"
                 else:
                     self._session["progress_pct"] = 100
+                    if final_test_acc is not None:
+                        self._append_log_locked(
+                            f"[final test] accuracy={final_test_acc * 100:.2f}%"
+                        )
                     if s_save_path:
                         meta = self._build_training_meta_locked()
                         save_training_state(network, s_save_path, training_meta=meta)
