@@ -52,10 +52,14 @@ def _build_master_notebook(output_path: Path) -> Path:
         "3. CNN — reseau convolutif from-scratch\n"
         "4. CNN multi-class flat (NORMAL / VIRUS / BACTERIA)\n"
         "5. Cascade hierarchique (binaire puis sous-type)\n\n"
-        "**Resultat principal** : *(a remplir avec les chiffres reels)*. Le CNN\n"
-        "domine generalement sur les images, mais l'augmentation et le balancing\n"
-        "sont indispensables pour traiter le desequilibre des classes.\n\n"
-        "**Recommandation** : *(a completer)*"
+        "**Resultat principal** : les chiffres consolides sont produits par\n"
+        "`scripts/compare_algos.py` et presentes dans le notebook 08. Les runs\n"
+        "finaux doivent etre interpretes en priorite avec le recall PNEUMONIA,\n"
+        "le F1 macro, la ROC-AUC et l'Average Precision, pas avec l'accuracy seule.\n\n"
+        "**Recommandation** : retenir le modele qui maximise le rappel PNEUMONIA\n"
+        "a niveau de faux positifs acceptable, puis verifier une seule fois ses\n"
+        "performances sur le test set officiel. Le raisonnement complet est\n"
+        "documente dans `docs/METRICS.md`."
     ))
 
     # ============ Probleme medical ============
@@ -100,7 +104,8 @@ def _build_master_notebook(output_path: Path) -> Path:
         "**Validation** : K-Fold stratifiee 5 folds (`src/cross_validation.py`).\n\n"
         "**Metriques** (`src/metrics.py`, from-scratch) : accuracy, confusion matrix,\n"
         "precision/recall/F1 par classe + macro/weighted, ROC-AUC, Average Precision.\n"
-        "Comparees vs sklearn pour validation."
+        "Comparees vs sklearn pour validation. L'interpretation medicale est\n"
+        "detaillee dans `docs/METRICS.md`."
     ))
 
     # ============ Algorithmes ============
@@ -127,7 +132,8 @@ def _build_master_notebook(output_path: Path) -> Path:
     cells.append(md(
         "## 5. Resultats\n\n"
         "Tableau consolide produit par `scripts/compare_algos.py` puis lu par\n"
-        "le notebook 08. *(A inserer ici a la main si la generation auto echoue.)*\n\n"
+        "le notebook 08. Le fichier attendu est `report/cv_results.json` et doit\n"
+        "contenir les moyennes +/- ecarts-types des metriques par approche.\n\n"
         "Voir le notebook 08 pour les barres groupees mean+/-std, et le notebook 07\n"
         "pour les boxplots de stabilite entre folds."
     ))
@@ -155,7 +161,8 @@ def _build_master_notebook(output_path: Path) -> Path:
         "- Dashboard FastAPI/React pour piloter les entrainements en live\n\n"
         "**Ce qui resterait a faire** :\n"
         "- Numba/CUDA stable (depend de Python 3.12, pas 3.13)\n"
-        "- Plus de runs avec hyperparameter scan systematique\n"
+        "- Completer les runs avec hyperparameter scan systematique si les\n"
+        "  resultats actuels ne discriminent pas suffisamment les modeles\n"
         "- Detection automatique du thorax pour cropper avant resize\n"
         "- Validation sur un dataset adulte externe (generalisation)\n\n"
         "**Pistes futures** :\n"
@@ -169,8 +176,10 @@ def _build_master_notebook(output_path: Path) -> Path:
         "## 8. Annexes\n\n"
         "- **Reproduction** : `docs/INSTALL.md` decrit le setup pas-a-pas.\n"
         "  Tous les scripts d'entrainement acceptent `--seed` (defaut 42).\n"
+        "  Les champs a reporter sont listes dans `docs/REPRODUCIBILITY.md`.\n"
         "- **Code source** : `src/` (modules reutilisables) + `scripts/` (CLIs)\n"
-        "- **Tests** : `pytest tests/` -- 60+ tests, dont comparaison vs sklearn\n"
+        "- **Verification logicielle** : `python -m pytest tests/` si les\n"
+        "  dependances de developpement sont installees\n"
         "- **Tracking** : `experiments/runs.csv` (ajout automatique a chaque run)\n"
         "- **Notebooks pedagogiques** : 01 a 09 dans `notebooks/`"
     ))

@@ -128,7 +128,7 @@ Bénéfices :
 
 ## 3. CNN — Convolutional Neural Network
 
-**Code :** [`cnn/core/`](../cnn/core/) (Python pur) et [`cnn/numba/`](../cnn/numba/) (CUDA).
+**Code :** facade canonique [`src/models/cnn`](../src/models/cnn/), qui expose les backends historiques [`cnn/core/`](../cnn/core/) (Python pur) et [`cnn/numba/`](../cnn/numba/) (CUDA).
 
 ### Intuition
 
@@ -261,16 +261,35 @@ Les trois somment à 1 par construction.
 
 ---
 
-## 6. Comparaison synthétique
+## 6. Bonus : Self-Organizing Map
 
-| Critère | LR | MLP | CNN binaire | CNN flat 3 classes | Cascade |
-|---|---|---|---|---|---|
-| Capacité | Linéaire | Non-linéaire | + Invariance translation | + 3 classes | + Spécialisation |
-| Paramètres | ~4 K | ~66 K | À calculer | Idem | 2× CNN |
-| Coût d'entraînement | Faible | Moyen | Élevé | Élevé | 2× élevé |
-| Adapté aux images ? | ❌ | 🟡 | ✅ | ✅ | ✅ |
-| Interprétable | ✅ poids visualisables | 🟡 | 🟡 filtres | 🟡 | 🟡 |
-| Multi-classes ? | ❌ binaire seulement | ❌ binaire seulement | ❌ binaire | ✅ | ✅ |
+**Code :** [`src/models/som.py`](../src/models/som.py) et CLI [`scripts/train_som.py`](../scripts/train_som.py).
+
+Le SOM est entraîné sans labels sur les vecteurs d'images aplatis. Après
+apprentissage, chaque neurone de la carte reçoit le label majoritaire des
+images d'entraînement dont il est le BMU (*best matching unit*). La prédiction
+d'une image consiste ensuite à trouver son BMU et à retourner ce label.
+
+```bash
+python scripts/train_som.py --width 8 --height 8 --epochs 10 --image-size 64 --output checkpoints/som/som_pneumonia
+```
+
+Cette approche reste un bonus exploratoire : elle fournit une projection
+topologique interprétable, mais ne remplace pas les modèles principaux LR, MLP
+et CNN pour le choix final.
+
+---
+
+## 7. Comparaison synthétique
+
+| Critère | LR | MLP | CNN binaire | CNN flat 3 classes | Cascade | SOM |
+|---|---|---|---|---|---|---|
+| Capacité | Linéaire | Non-linéaire | + Invariance translation | + 3 classes | + Spécialisation | Topologique |
+| Paramètres | ~4 K | ~66 K | À calculer | Idem | 2× CNN | carte × pixels |
+| Coût d'entraînement | Faible | Moyen | Élevé | Élevé | 2× élevé | Moyen |
+| Adapté aux images ? | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 |
+| Interprétable | ✅ poids visualisables | 🟡 | 🟡 filtres | 🟡 | 🟡 | ✅ carte 2D |
+| Multi-classes ? | ❌ binaire seulement | ❌ binaire seulement | ❌ binaire | ✅ | ✅ | ✅ si labellisé |
 
 Pour les **chiffres réels** (accuracy, recall, F1, AUC), voir le
 notebook 08 (`08_final_comparison.ipynb`) et le rapport HTML final.
@@ -285,4 +304,5 @@ notebook 08 (`08_final_comparison.ipynb`) et le rapport HTML final.
 | MLP | [`04_mlp.ipynb`](../notebooks/04_mlp.ipynb) |
 | CNN | [`05_cnn.ipynb`](../notebooks/05_cnn.ipynb) |
 | Cascade | [`06_hierarchical_models.ipynb`](../notebooks/06_hierarchical_models.ipynb) |
+| SOM bonus | CLI [`scripts/train_som.py`](../scripts/train_som.py) |
 | Comparaison finale | [`08_final_comparison.ipynb`](../notebooks/08_final_comparison.ipynb) |

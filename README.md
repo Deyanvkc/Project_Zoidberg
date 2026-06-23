@@ -16,30 +16,44 @@ Comparaison **from-scratch** de plusieurs algorithmes de classification (Régres
 
 ## Quickstart en 5 minutes
 
-```powershell
-# 1. Cloner et créer le venv
+Les commandes Python dépendent du shell. Voir [`docs/INSTALL.md`](./docs/INSTALL.md)
+pour les variantes complètes Windows / Linux / macOS.
+
+### Linux / macOS
+
+```bash
 git clone https://github.com/EpitechMscProPromo2027/T-DEV-810-NCY_2.git
 cd T-DEV-810-NCY_2
 git checkout develop
-py -m venv .venv
 
-# 2. Installer les dépendances
-.venv\Scripts\pip install --upgrade pip
-.venv\Scripts\pip install -r apps/api/requirements.txt
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -r apps/api/requirements.txt
+npm install
 cd apps/web && npm install && cd ../..
 
-# 3. Télécharger le dataset (voir docs/INSTALL.md §5)
-.venv\Scripts\kaggle datasets download -d paultimothymooney/chest-xray-pneumonia -p data --unzip
-
-# 4. Lancer le dashboard
+.venv/bin/kaggle datasets download -d paultimothymooney/chest-xray-pneumonia -p data --unzip
 npm run dev
-# → http://localhost:5173 (frontend) + http://localhost:8000 (API)
-
-# OU lancer un notebook
-.venv\Scripts\jupyter lab notebooks
 ```
 
-Pour les détails (Linux/macOS, troubleshooting, token Kaggle...), voir [`docs/INSTALL.md`](./docs/INSTALL.md).
+### Windows PowerShell
+
+```powershell
+git clone https://github.com/EpitechMscProPromo2027/T-DEV-810-NCY_2.git
+cd T-DEV-810-NCY_2
+git checkout develop
+
+py -m venv .venv
+.venv\Scripts\python -m pip install --upgrade pip
+.venv\Scripts\pip install -r apps\api\requirements.txt
+npm install
+cd apps/web; npm install; cd ../..
+
+.venv\Scripts\kaggle datasets download -d paultimothymooney/chest-xray-pneumonia -p data --unzip
+npm run dev
+```
+
+Dashboard : http://localhost:5173. API : http://localhost:8000.
 Pour les commandes du quotidien (entraîner, évaluer, comparer), voir [`docs/USAGE.md`](./docs/USAGE.md).
 
 ## Structure du dépôt
@@ -60,13 +74,13 @@ zoidberg-2.0/
 ├── notebooks/                        # 9 notebooks pédagogiques
 ├── scripts/                          # CLI wrappers (download, train, compare, report)
 ├── tests/                            # pytest
-├── docs/                             # DATASET, ALGORITHMS, decisions/ (ADRs)
+├── docs/                             # DATASET, METRICS, REPRODUCIBILITY, ALGORITHMS, decisions/ (ADRs)
 ├── data/                             # gitignored (chest_Xray, mnist)
-├── checkpoints/                      # modèles entraînés (format unifié à venir)
-├── cnn/                              # legacy — couches CNN (Python + Numba) à migrer dans src/models/cnn/
-├── conception/                       # legacy — scripts d'entraînement (utilisent src/)
+├── checkpoints/                      # modèles entraînés exposés à l'app et aux scripts
+├── cnn/                              # implémentations CNN historiques, exposées via src.models.cnn
+├── conception/                       # archive — anciens scripts d'entraînement, ne pas utiliser pour les runs finaux
 ├── train_mnist.py                    # legacy — entrée CNN sur MNIST
-└── model_io.py                       # legacy — sérialisation CNN à fusionner avec src/persistence.py
+└── model_io.py                       # compatibilité — réexporte la persistance CNN depuis src/persistence.py
 ```
 
 ## Convention de branches
@@ -138,7 +152,7 @@ make dev             # starts API + Web via dev.sh
 - Stream live progress via **Server-Sent Events**: step loss, running mean loss, probe accuracy
 - Pause, resume, and stop & save at any time
 - **Training Curves** chart with two views:
-  - **Epochs** — per-epoch mean loss (left axis) and test accuracy (right axis, 0–100 % in 10 % steps)
+  - **Epochs** — per-epoch mean loss (left axis) and validation/test accuracy depending on dataset workflow (right axis, 0–100 % in 10 % steps)
   - **Steps** — intra-epoch step loss + probe accuracy for any completed epoch or the live current epoch, with configurable step-averaging interval
 - Epoch Losses and Epoch Accuracies lists auto-scroll to the latest entry
 - Live Logs panel auto-scrolls while new lines arrive; stops when you scroll up
@@ -147,9 +161,10 @@ make dev             # starts API + Web via dev.sh
 - Evaluate any saved checkpoint against the test set
 - Overall accuracy + per-class breakdown table
 
-### Drawing / Prediction
-- Responsive freehand canvas
-- Real-time prediction after each stroke: top predicted digit + full top-K probability bar chart
+### Prediction
+- Chest X-ray upload for pneumonia checkpoints
+- Legacy MNIST drawing canvas for digit checkpoints
+- Top-K probability bar chart with class labels
 
 ### Checkpoints
 - Browse all saved checkpoints (`checkpoints/*.json`)

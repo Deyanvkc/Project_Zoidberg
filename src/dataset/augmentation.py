@@ -38,7 +38,12 @@ import random
 from typing import Callable
 
 import numpy as np
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image, ImageEnhance, ImageFilter, ImageStat
+
+
+def _fill_value(img: Image.Image) -> int:
+    """Use image median as transform fill to avoid artificial black borders."""
+    return int(ImageStat.Stat(img).median[0])
 
 
 # --- Augmentations individuelles ----------------------------------------
@@ -46,14 +51,14 @@ from PIL import Image, ImageEnhance, ImageFilter
 def aug_rotation(img: Image.Image, rng: random.Random, *, max_angle: float = 10.0) -> Image.Image:
     """Rotation aléatoire dans [-max_angle, +max_angle]."""
     angle = rng.uniform(-max_angle, max_angle)
-    return img.rotate(angle, resample=Image.BILINEAR, fillcolor=0)
+    return img.rotate(angle, resample=Image.BILINEAR, fillcolor=_fill_value(img))
 
 
 def aug_translation(img: Image.Image, rng: random.Random, *, max_shift: int = 5) -> Image.Image:
     """Translation de ±max_shift pixels en x et y."""
     dx = rng.randint(-max_shift, max_shift)
     dy = rng.randint(-max_shift, max_shift)
-    return img.transform(img.size, Image.AFFINE, (1, 0, dx, 0, 1, dy), fillcolor=0)
+    return img.transform(img.size, Image.AFFINE, (1, 0, dx, 0, 1, dy), fillcolor=_fill_value(img))
 
 
 def aug_zoom(
@@ -76,7 +81,7 @@ def aug_zoom(
     # Zoom out : on resize plus petit puis on padde
     new_w, new_h = int(w * scale), int(h * scale)
     resized = img.resize((new_w, new_h), Image.BILINEAR)
-    canvas = Image.new(img.mode, (w, h), 0)
+    canvas = Image.new(img.mode, (w, h), _fill_value(img))
     canvas.paste(resized, ((w - new_w) // 2, (h - new_h) // 2))
     return canvas
 

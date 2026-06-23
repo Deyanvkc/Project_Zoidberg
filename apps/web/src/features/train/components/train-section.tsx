@@ -311,7 +311,6 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                 <Input
                                     type="number"
                                     min={16}
-                                    max={256}
                                     step={16}
                                     value={form.pneumonia_image_size}
                                     onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_image_size: Number(event.target.value) || 64 }))}

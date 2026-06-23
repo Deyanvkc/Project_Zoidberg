@@ -8,65 +8,16 @@
 
 import random
 import struct
-import sys
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parent
-CNN_ROOT = REPO_ROOT / "cnn"
 
 
 def load_backend(use_numba=False):
-    if use_numba:
-        if str(REPO_ROOT) not in sys.path:
-            sys.path.insert(0, str(REPO_ROOT))
+    from src.models.cnn import load_backend as load_cnn_backend
 
-        try:
-            from cnn.numba.nn import NeuralNetwork
-            from cnn.numba.convolutional_layer import ConvolutionalLayer
-            from cnn.numba.flatten_layer import FlattenLayer
-            from cnn.numba.fully_connected_layer import FullyConnectedLayer
-            from cnn.numba.helpers import ProblemType
-            from cnn.numba.pooling_layer import PoolingLayer
-            from cnn.numba.relu_layer import ReLULayer
-        except ModuleNotFoundError as exc:
-            raise RuntimeError(
-                "Numba backend requested but dependencies are missing. "
-                "Install numba (and a CUDA-ready environment) before setting use_numba=True."
-            ) from exc
-
-        return {
-            "NeuralNetwork": NeuralNetwork,
-            "ConvolutionalLayer": ConvolutionalLayer,
-            "FlattenLayer": FlattenLayer,
-            "FullyConnectedLayer": FullyConnectedLayer,
-            "ProblemType": ProblemType,
-            "PoolingLayer": PoolingLayer,
-            "ReLULayer": ReLULayer,
-            "name": "numba",
-        }
-
-    if str(CNN_ROOT) not in sys.path:
-        sys.path.insert(0, str(CNN_ROOT))
-
-    from nn import NeuralNetwork
-    from core.convolutional_layer import ConvolutionalLayer
-    from core.flatten_layer import FlattenLayer
-    from core.fully_connected_layer import FullyConnectedLayer
-    from core.helpers import ProblemType
-    from core.pooling_layer import PoolingLayer
-    from core.relu_layer import ReLULayer
-
-    return {
-        "NeuralNetwork": NeuralNetwork,
-        "ConvolutionalLayer": ConvolutionalLayer,
-        "FlattenLayer": FlattenLayer,
-        "FullyConnectedLayer": FullyConnectedLayer,
-        "ProblemType": ProblemType,
-        "PoolingLayer": PoolingLayer,
-        "ReLULayer": ReLULayer,
-        "name": "python",
-    }
+    return load_cnn_backend(use_numba=use_numba)
 
 
 def read_idx_labels(filepath):

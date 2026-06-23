@@ -8,6 +8,19 @@
 Pour l'installation initiale, voir [`INSTALL.md`](./INSTALL.md).
 Pour la convention de branches et le workflow de PR, voir [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
+Les exemples ci-dessous supposent que l'environnement virtuel est activé.
+Sous Linux/macOS :
+
+```bash
+source .venv/bin/activate
+```
+
+Sous Windows PowerShell :
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
 ---
 
 ## Sommaire
@@ -48,7 +61,7 @@ Lance le backend FastAPI (port 8000) **et** le frontend React (port 5173) en par
 
 ```powershell
 # Windows
-.venv\Scripts\python -m uvicorn apps.api.main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn apps.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 **Terminal 2 — frontend** :
@@ -75,46 +88,56 @@ npm run dev
 
 ## 2. Entraîner un modèle en CLI
 
-Les scripts CLI sont dans `scripts/`. Tous acceptent `--seed` (défaut 42) pour la reproductibilité.
+Les scripts CLI sont dans `scripts/`. Tous acceptent `--seed` (défaut 42) pour la reproductibilité. Les champs à reporter pour chaque run final sont détaillés dans [`REPRODUCIBILITY.md`](./REPRODUCIBILITY.md).
 
 ### CNN sur pneumonie
 
-```powershell
+```bash
 # Smoke test (~10 secondes — vérifie que la chaîne marche)
-.venv\Scripts\python scripts/train_cnn.py --train-limit 50 --test-limit 30 --epochs 1 --batch-size 4 --backend python --image-size 64 --output checkpoints/cnn/cnn_smoke
+python scripts/train_cnn.py --train-limit 50 --test-limit 30 --epochs 1 --batch-size 4 --backend python --image-size 64 --output checkpoints/cnn/cnn_smoke
 
 # Convergence test (~5-10 minutes)
-.venv\Scripts\python scripts/train_cnn.py --train-limit 500 --test-limit 200 --epochs 10 --batch-size 16 --lr 0.001 --backend python --output checkpoints/cnn/cnn_conv500
+python scripts/train_cnn.py --train-limit 500 --test-limit 200 --epochs 10 --batch-size 16 --lr 0.001 --backend python --output checkpoints/cnn/cnn_conv500
 
 # Run réel avec augmentation + balancing (long en pur Python — quelques heures)
-.venv\Scripts\python scripts/train_cnn.py --epochs 30 --batch-size 16 --lr 0.001 --backend python --augment --balance oversample --early-stop-patience 5 --output checkpoints/cnn/cnn_pneumonia_aug_balance
+python scripts/train_cnn.py --epochs 30 --batch-size 16 --lr 0.001 --backend python --augment --balance oversample --early-stop-patience 5 --output checkpoints/cnn/cnn_pneumonia_aug_balance
 ```
 
 Toutes les options : `python scripts/train_cnn.py --help`.
 
-### Régression logistique (legacy script, fonctionnel)
+### Régression logistique
 
-```powershell
-.venv\Scripts\python conception/baseline_fs/trainer.py
-.venv\Scripts\python conception/baseline_fs/tester.py
+```bash
+python scripts/train_baseline.py --epochs 30 --lr 0.005 --output checkpoints/baseline/baseline_lr
 ```
 
-Note : la baseline a ses propres défauts hardcodés dans le trainer (epochs=30, lr=0.005). Modifier le fichier ou utiliser le notebook 03 pour des configurations différentes.
+Le script entraîne, évalue sur `test/`, sauvegarde un checkpoint JSON et ajoute
+une ligne dans `experiments/runs.csv`.
 
-### MLP (legacy script)
+### MLP
 
-```powershell
-.venv\Scripts\python conception/mlp_fs/train_mlp.py
-.venv\Scripts\python conception/mlp_fs/test_mlp.py
+```bash
+python scripts/train_mlp.py --hidden 16 --epochs 30 --lr 0.005 --activation sigmoid --output checkpoints/mlp/mlp_16
 ```
 
-Idem : configuration dans le `__main__`. Le notebook 04 permet d'explorer ReLU vs sigmoid + PCA.
+Le script accepte `--activation sigmoid|relu`, sauvegarde un checkpoint JSON et
+ajoute une ligne dans `experiments/runs.csv`.
 
 ### CNN sur MNIST (validation rapide du code, pas du sujet)
 
-```powershell
-.venv\Scripts\python train_mnist.py
+```bash
+python train_mnist.py
 ```
+
+### SOM bonus
+
+```bash
+python scripts/train_som.py --width 8 --height 8 --epochs 10 --image-size 64 --output checkpoints/som/som_pneumonia
+```
+
+Le SOM est un bonus exploratoire : il apprend une carte non supervisée, puis
+attribue un label à chaque neurone via la classe majoritaire de ses BMU sur le
+train.
 
 ---
 
@@ -122,12 +145,12 @@ Idem : configuration dans le `__main__`. Le notebook 04 permet d'explorer ReLU v
 
 ### Via le dashboard
 
-Onglet **Evaluation** → coller le path du checkpoint → bouton « Run evaluation ». Renvoie accuracy + matrice de confusion + per-class precision/recall/F1 + ROC-AUC + Average Precision.
+Onglet **Evaluation** → coller le path du checkpoint → bouton « Run evaluation ». Renvoie accuracy + matrice de confusion + per-class precision/recall/F1 + ROC-AUC + Average Precision. Pour l'interprétation médicale des métriques, voir [`METRICS.md`](./METRICS.md).
 
 ### Via Python en ligne de commande
 
-```powershell
-.venv\Scripts\python -c "
+```bash
+python -c "
 import sys; sys.path.insert(0, '.')
 from src.persistence import load_model_unified
 from src.dataset.loader import PneumoniaDataset
@@ -154,8 +177,8 @@ Pour comparer plusieurs runs, utiliser le notebook 08 (`08_final_comparison.ipyn
 
 ## 4. Lancer les notebooks Jupyter
 
-```powershell
-.venv\Scripts\jupyter lab notebooks
+```bash
+jupyter lab notebooks
 ```
 
 Liste des notebooks (par ordre logique) :
@@ -184,15 +207,15 @@ Les sorties (figures + CSV) atterrissent dans `notebooks/outputs/<NN_nom>/`.
 
 ## 5. Lancer la cross-validation comparative
 
-```powershell
+```bash
 # Smoke test rapide (~5 minutes)
-.venv\Scripts\python scripts/compare_algos.py --k 5 --seed 42 --train-limit 200
+python scripts/compare_algos.py --k 5 --seed 42 --train-limit 200
 
 # Run réel sur le dataset complet (long en pur Python)
-.venv\Scripts\python scripts/compare_algos.py --k 5 --seed 42 --output report/cv_results.json
+python scripts/compare_algos.py --k 5 --seed 42 --output report/cv_results.json
 ```
 
-Produit `report/cv_results.json` avec mean ± std sur 5 folds pour chaque approche.
+Produit `report/cv_results.json` avec mean ± std sur 5 folds pour chaque approche. La cross-validation utilise uniquement `data/chest_xray/train` ; le split officiel `data/chest_xray/test` reste réservé à l'évaluation finale du modèle sélectionné.
 
 Ouvrir ensuite le **notebook 07** pour la visualisation (barres groupées + boxplots) ou le **notebook 08** pour le tableau comparatif final.
 
@@ -202,50 +225,58 @@ Ouvrir ensuite le **notebook 07** pour la visualisation (barres groupées + boxp
 
 Une fois les notebooks 01-09 exécutés au moins une fois (figures sauvegardées dans `notebooks/outputs/`), assemble le rapport :
 
-```powershell
-.venv\Scripts\python scripts/generate_report.py --output docs/REPORT.html
+```bash
+python scripts/generate_report.py --output docs/REPORT.html
 ```
 
 Ouvre `docs/REPORT.html` dans n'importe quel navigateur — pas besoin de serveur. Le rapport est autoportant (CSS inline) et peut être partagé tel quel.
 
 Pour ne pas re-exécuter les notebooks à la conversion (si ils sont déjà à jour) :
 
-```powershell
-.venv\Scripts\python scripts/generate_report.py --no-execute
+```bash
+python scripts/generate_report.py --no-execute
 ```
 
 ---
 
 ## 7. Lancer les tests
 
-### Tous les tests
+Les tests logiciels ne font pas partie du protocole ML demandé dans le sujet,
+mais ils vérifient les helpers du dépôt. Installer les dépendances de
+développement si `pytest` n'est pas déjà disponible :
 
-```powershell
-.venv\Scripts\python -m pytest tests/ -v
+```bash
+pip install -r requirements-dev.txt
 ```
 
-Suite actuelle : ~67 tests, ~30 secondes.
+### Tous les tests
+
+```bash
+python -m pytest tests/ -v
+```
+
+La durée dépend de la machine et de l'environnement Python.
 
 ### Par module
 
-```powershell
-.venv\Scripts\python -m pytest tests/test_metrics.py -v
-.venv\Scripts\python -m pytest tests/test_loader.py -v
-.venv\Scripts\python -m pytest tests/test_persistence.py -v
-.venv\Scripts\python -m pytest tests/test_gradients.py -v       # gradient check CNN
-.venv\Scripts\python -m pytest tests/test_hierarchical.py -v
+```bash
+python -m pytest tests/test_metrics.py -v
+python -m pytest tests/test_loader.py -v
+python -m pytest tests/test_persistence.py -v
+python -m pytest tests/test_gradients.py -v       # gradient check CNN
+python -m pytest tests/test_hierarchical.py -v
 ```
 
 ### Sans les warnings (cosmétique)
 
-```powershell
-.venv\Scripts\python -m pytest tests/ -q --disable-warnings
+```bash
+python -m pytest tests/ -q --disable-warnings
 ```
 
 ### Sur un test spécifique
 
-```powershell
-.venv\Scripts\python -m pytest tests/test_metrics.py::TestROC::test_perfect_separator_auc_one -v
+```bash
+python -m pytest tests/test_metrics.py::TestROC::test_perfect_separator_auc_one -v
 ```
 
 ---
@@ -254,22 +285,22 @@ Suite actuelle : ~67 tests, ~30 secondes.
 
 ### Cas A — « Je veux entraîner et évaluer un nouveau CNN »
 
-```powershell
+```bash
 # 1. Setup (une seule fois)
-py -m venv .venv
-.venv\Scripts\pip install -r apps/api/requirements.txt
+python3 -m venv .venv
+pip install -r apps/api/requirements.txt
 
 # 2. Vérifier que le dataset est là
-Get-ChildItem data\chest_xray
+ls data/chest_Xray
 
 # 3. Smoke test (vérifier que tout marche)
-.venv\Scripts\python scripts/train_cnn.py --train-limit 50 --epochs 1 --backend python --output checkpoints/cnn/smoke
+python scripts/train_cnn.py --train-limit 50 --epochs 1 --backend python --output checkpoints/cnn/smoke
 
 # 4. Run réel
-.venv\Scripts\python scripts/train_cnn.py --epochs 30 --batch-size 16 --lr 0.001 --augment --balance oversample --output checkpoints/cnn/run_v1
+python scripts/train_cnn.py --epochs 30 --batch-size 16 --lr 0.001 --augment --balance oversample --output checkpoints/cnn/run_v1
 
 # 5. Évaluer
-.venv\Scripts\python -c "
+python -c "
 import sys; sys.path.insert(0, '.')
 from src.persistence import load_model_unified
 from src.dataset.loader import PneumoniaDataset
@@ -283,19 +314,19 @@ print(format_classification_report(m.evaluate(X, y)))
 
 ### Cas B — « Je veux comparer LR / MLP / CNN sur les mêmes folds »
 
-```powershell
+```bash
 # 1. Lancer la cross-validation (long)
-.venv\Scripts\python scripts/compare_algos.py --k 5 --output report/cv_results.json
+python scripts/compare_algos.py --k 5 --output report/cv_results.json
 
 # 2. Ouvrir le notebook 08 pour voir le tableau final
-.venv\Scripts\jupyter lab notebooks/08_final_comparison.ipynb
+jupyter lab notebooks/08_final_comparison.ipynb
 ```
 
 ### Cas C — « Je veux contribuer une fonctionnalité »
 
 Voir [`CONTRIBUTING.md`](./CONTRIBUTING.md). Résumé :
 
-```powershell
+```bash
 # 1. Mettre à jour le tronc
 git checkout develop
 git pull
@@ -304,7 +335,7 @@ git pull
 git checkout -b feat/ma-fonctionnalite
 
 # 3. Coder, tester
-.venv\Scripts\python -m pytest tests/ -q
+python -m pytest tests/ -q
 
 # 4. Commit (messages en français, descriptifs)
 git add .
@@ -329,10 +360,10 @@ function venv { .\.venv\Scripts\Activate.ps1 }
 function dash { npm run dev }
 
 # Lance Jupyter
-function nb { .venv\Scripts\jupyter lab notebooks }
+function nb { jupyter lab notebooks }
 
 # Lance les tests
-function tt { .venv\Scripts\python -m pytest tests/ -q --disable-warnings }
+function tt { python -m pytest tests/ -q --disable-warnings }
 ```
 
 ### Sortir d'un état git bizarre
