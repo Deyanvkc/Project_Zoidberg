@@ -14,6 +14,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import train_mnist
+import train_chest_xray
 from model_io import load_training_state, save_training_state
 
 from .mnist_service import backend_from_network, set_model_cache
@@ -77,6 +78,7 @@ class TrainingManager:
             "shuffle": True,
             "best_epoch_loss": float("inf"),
             "patience_counter": 0,
+            "dataset": "mnist",
             "current_epoch": 0,
             "current_step": 0,
             "current_loss": None,
@@ -114,6 +116,7 @@ class TrainingManager:
             "lr_reduce_factor": self._session.get("lr_reduce_factor", 0.5),
             "batch_size": self._session.get("batch_size", 1),
             "shuffle": self._session.get("shuffle", True),
+            "dataset": self._session.get("dataset", "mnist"),
         }
 
     def _restore_session_from_meta_locked(self, meta: dict[str, Any]) -> None:
@@ -141,6 +144,7 @@ class TrainingManager:
         self._session["lr_reduce_factor"] = meta.get("lr_reduce_factor", 0.5)
         self._session["batch_size"] = meta.get("batch_size", 1)
         self._session["shuffle"] = meta.get("shuffle", True)
+        self._session["dataset"] = meta.get("dataset", "mnist")
         self._session["current_speed"] = None
         self._session["step_speeds"] = []
         self._session["current_step_speeds"] = []
@@ -152,6 +156,7 @@ class TrainingManager:
             "message": self._message,
             "started_at": self._serialize_dt(self._started_at),
             "updated_at": self._serialize_dt(self._updated_at),
+            "last_event_id": self._event_id,
             "completed_epochs": self._session["completed_epochs"],
             "last_step": self._session["last_step"],
             "total_epochs": self._session["total_epochs"],
@@ -168,6 +173,7 @@ class TrainingManager:
             "current_speed": self._session.get("current_speed"),
             "step_speeds": list(self._session.get("step_speeds", [])),
             "current_step_speeds": list(self._session.get("current_step_speeds", [])),
+            "dataset": self._session.get("dataset", "mnist"),
             "logs": list(self._session["log_lines"][-120:]),
         }
 
@@ -277,6 +283,7 @@ class TrainingManager:
             shuffle = bool(payload.get("shuffle", True))
             save_path = str(payload["save_base_path"]).strip()
             backend = str(payload["backend"])
+            dataset = str(payload.get("dataset", "mnist"))
             resume_from_disk = bool(payload.get("resume_from_disk", False))
 
             resuming = False
@@ -319,6 +326,10 @@ class TrainingManager:
                 self._session["lr_reduce_factor"] = lr_reduce_factor
                 self._session["batch_size"] = batch_size
                 self._session["shuffle"] = shuffle
+                self._session["dataset"] = dataset
+
+            # On resume, prefer the dataset stored in session over the new payload
+            dataset = self._session.get("dataset", dataset)
 
             s_backend = self._session["backend_name"] or backend
             s_lr = self._session["learning_rate"]
@@ -339,10 +350,13 @@ class TrainingManager:
             self._session["current_step"] = start_step
             self._session["current_loss"] = None
 
+            # total_steps_per_epoch will be refined after the dataset is loaded;
+            # use a best-guess constant so progress can start updating immediately.
+            _default_pool = MNIST_TRAIN_SAMPLES if dataset != "chest_Xray" else 5216
             total_steps_per_epoch = (
-                MNIST_TRAIN_SAMPLES
+                _default_pool
                 if s_train_limit is None
-                else min(max(int(s_train_limit), 0), MNIST_TRAIN_SAMPLES)
+                else min(max(int(s_train_limit), 0), _default_pool)
             )
             remaining = max(total_epochs - start_epoch, 0)
             initial_offset = min(max(start_step, 0), total_steps_per_epoch) if remaining > 0 else 0
@@ -392,7 +406,10 @@ class TrainingManager:
             """
             nonlocal best_epoch_loss, patience_counter, lr_plateau_counter
 
-            acc = train_mnist.evaluate_accuracy(network, te_dataset, te_raw)
+            if dataset == "chest_Xray":
+                acc = train_chest_xray.evaluate_accuracy(network, te_dataset, te_raw)
+            else:
+                acc = train_mnist.evaluate_accuracy(network, te_dataset, te_raw)
 
             with self._lock:
                 self._session["last_step"] = 0
@@ -511,7 +528,10 @@ class TrainingManager:
                     )
                 )
                 if should_probe:
-                    probe_acc = train_mnist.evaluate_accuracy(network, probe_dataset, probe_labels)
+                    if dataset == "chest_Xray":
+                        probe_acc = train_chest_xray.evaluate_accuracy(network, probe_dataset, probe_labels)
+                    else:
+                        probe_acc = train_mnist.evaluate_accuracy(network, probe_dataset, probe_labels)
                     with self._lock:
                         if self._session["step_accuracies"]:
                             self._session["step_accuracies"][-1].append(float(probe_acc))
@@ -553,38 +573,79 @@ class TrainingManager:
 
         try:
             flags = {"use_numba": s_backend == "numba"}
-            backend_module = train_mnist.load_backend(**flags)
-            data_dir = REPO_ROOT / "data" / "mnist"
 
-            tr_images_path = train_mnist.resolve_mnist_path(
-                data_dir, "train-images.idx3-ubyte", "train-images-idx3-ubyte"
-            )
-            tr_labels_path = train_mnist.resolve_mnist_path(
-                data_dir, "train-labels.idx1-ubyte", "train-labels-idx1-ubyte"
-            )
-            te_images_path = train_mnist.resolve_mnist_path(
-                data_dir, "t10k-images.idx3-ubyte", "t10k-images-idx3-ubyte"
-            )
-            te_labels_path = train_mnist.resolve_mnist_path(
-                data_dir, "t10k-labels.idx1-ubyte", "t10k-labels-idx1-ubyte"
-            )
+            if dataset == "chest_Xray":
+                backend_module = train_chest_xray.load_backend(**flags)
+                data_dir = REPO_ROOT / "data" / "chest_Xray"
 
-            tr_imgs, tr_rows, tr_cols = train_mnist.read_idx_images(tr_images_path)
-            tr_lbls = train_mnist.read_idx_labels(tr_labels_path)
-            te_imgs, te_rows, te_cols = train_mnist.read_idx_images(te_images_path)
-            te_lbls = train_mnist.read_idx_labels(te_labels_path)
+                tr_paths, tr_lbls_raw = train_chest_xray.scan_split("train", data_dir)
+                te_paths, te_lbls_raw = train_chest_xray.scan_split("val", data_dir)
 
-            tr_dataset, tr_targets, _ = train_mnist.build_subset(
-                tr_imgs, tr_lbls, tr_rows, tr_cols, None  # full pool; epoch_limit slices per epoch
-            )
-            te_dataset, _, te_raw = train_mnist.build_subset(
-                te_imgs, te_lbls, te_rows, te_cols, s_test_limit
-            )
+                with self._lock:
+                    self._append_log_locked(
+                        f"[data] chest_Xray train={len(tr_paths)} val={len(te_paths)}"
+                    )
+
+                tr_dataset, tr_targets, _, _tr_paths = train_chest_xray.build_subset(
+                    tr_paths, tr_lbls_raw, limit=None, shuffle=False
+                )
+                te_dataset, _, te_raw, _te_paths = train_chest_xray.build_subset(
+                    te_paths, te_lbls_raw, limit=s_test_limit
+                )
+
+                # Refine progress estimate now that we know the real pool size
+                real_pool = len(tr_dataset)
+                real_steps_per_epoch = (
+                    real_pool if s_train_limit is None else min(s_train_limit, real_pool)
+                )
+                with self._lock:
+                    self._running_total_steps = max(
+                        remaining * real_steps_per_epoch - initial_offset, 0
+                    )
+
+                network = (
+                    self._network
+                    if (resuming and self._network is not None)
+                    else train_chest_xray.build_network(backend_module)
+                )
+            else:
+                backend_module = train_mnist.load_backend(**flags)
+                data_dir = REPO_ROOT / "data" / "mnist"
+
+                tr_images_path = train_mnist.resolve_mnist_path(
+                    data_dir, "train-images.idx3-ubyte", "train-images-idx3-ubyte"
+                )
+                tr_labels_path = train_mnist.resolve_mnist_path(
+                    data_dir, "train-labels.idx1-ubyte", "train-labels-idx1-ubyte"
+                )
+                te_images_path = train_mnist.resolve_mnist_path(
+                    data_dir, "t10k-images.idx3-ubyte", "t10k-images-idx3-ubyte"
+                )
+                te_labels_path = train_mnist.resolve_mnist_path(
+                    data_dir, "t10k-labels.idx1-ubyte", "t10k-labels-idx1-ubyte"
+                )
+
+                tr_imgs, tr_rows, tr_cols = train_mnist.read_idx_images(tr_images_path)
+                tr_lbls = train_mnist.read_idx_labels(tr_labels_path)
+                te_imgs, te_rows, te_cols = train_mnist.read_idx_images(te_images_path)
+                te_lbls = train_mnist.read_idx_labels(te_labels_path)
+
+                tr_dataset, tr_targets, _ = train_mnist.build_subset(
+                    tr_imgs, tr_lbls, tr_rows, tr_cols, None  # full pool; epoch_limit slices per epoch
+                )
+                te_dataset, _, te_raw = train_mnist.build_subset(
+                    te_imgs, te_lbls, te_rows, te_cols, s_test_limit
+                )
+
+                network = (
+                    self._network
+                    if (resuming and self._network is not None)
+                    else train_mnist.build_network(backend_module)
+                )
+
             probe_count = min(len(te_dataset), PROBE_MAX_SAMPLES)
             probe_dataset = te_dataset[:probe_count]
             probe_labels = te_raw[:probe_count]
-
-            network = self._network if (resuming and self._network is not None) else train_mnist.build_network(backend_module)
             remaining_epochs = max(total_epochs - start_epoch, 0)
 
             for ep_offset in range(remaining_epochs):

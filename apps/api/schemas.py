@@ -9,10 +9,12 @@ from pydantic import BaseModel, Field
 BackendChoice = Literal["auto", "python", "numba"]
 TrainBackendChoice = Literal["python", "numba"]
 TrainingStatus = Literal["idle", "running", "paused", "stopped", "completed", "error"]
+DatasetName = Literal["mnist", "chest_Xray"]
 
 
 class TrainStartRequest(BaseModel):
     backend: TrainBackendChoice = "python"
+    dataset: DatasetName = "mnist"
     epochs: int = Field(default=2, ge=1, le=500)
     learning_rate: float = Field(default=0.01, gt=0)
     lr_decay: float = Field(default=1.0, gt=0)
@@ -31,8 +33,10 @@ class TrainStartRequest(BaseModel):
 class TrainState(BaseModel):
     status: TrainingStatus
     message: str
+    dataset: DatasetName = "mnist"
     started_at: datetime | None = None
     updated_at: datetime
+    last_event_id: int = 0
     completed_epochs: int
     last_step: int
     total_epochs: int
@@ -54,15 +58,19 @@ class TrainControlResponse(BaseModel):
 class EvaluateRequest(BaseModel):
     model_base_path: str = "checkpoints/mnist_cnn"
     backend_choice: BackendChoice = "auto"
+    dataset: DatasetName = "mnist"
     test_limit: int = Field(default=500, ge=0)
     force_reload: bool = False
 
 
 class PerClassResult(BaseModel):
-    digit: int
+    digit: int | None = None
+    class_name: str | None = None
     correct: int
     total: int
     accuracy: float
+    # Optional breakdown for PNEUMONIA into bacterial/viral sub-types
+    subtypes: list["PerClassResult"] | None = None
 
 
 class EvaluateResponse(BaseModel):
@@ -131,3 +139,151 @@ class EventEnvelope(BaseModel):
     message: str
     data: dict
     state: TrainState
+
+
+# ---------------------------------------------------------------------------
+# Dataset selector
+# ---------------------------------------------------------------------------
+
+
+class DatasetInfo(BaseModel):
+    name: DatasetName
+    label: str
+    splits: list[str]
+    classes: list[str]
+
+
+# ---------------------------------------------------------------------------
+# Chest X-Ray image browser
+# ---------------------------------------------------------------------------
+
+class ImageMeta(BaseModel):
+    path: str        # repo-relative
+    filename: str
+    split: str
+    class_name: str
+    pneumonia_subtype: str | None = None
+
+
+class ImageListRequest(BaseModel):
+    split: str = "test"
+    class_name: str | None = None
+    pneumonia_subtype: str | None = None   # e.g. "PNEUMONIA (Bacterial)" | "PNEUMONIA (Viral)"
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class ImageListResponse(BaseModel):
+    items: list[ImageMeta]
+    total: int
+
+
+class ThumbnailRequest(BaseModel):
+    path: str            # repo-relative image path
+    max_size: int = Field(default=256, ge=32, le=512)
+
+
+class ThumbnailResponse(BaseModel):
+    path: str
+    data_url: str        # base64 JPEG data URL
+
+
+# ---------------------------------------------------------------------------
+# Chest X-Ray prediction
+# ---------------------------------------------------------------------------
+
+class XRayPredictRequest(BaseModel):
+    path: str                                    # repo-relative image path
+    model_base_path: str = "checkpoints/mnist_cnn"
+    backend_choice: BackendChoice = "auto"
+    target_w: int = Field(default=128, ge=16, le=512)
+    target_h: int = Field(default=128, ge=16, le=512)
+    force_reload: bool = False
+
+
+class XRayClassScore(BaseModel):
+    class_name: str
+    index: int
+    score: float
+
+
+class XRayPredictResponse(BaseModel):
+    backend: str
+    predicted_class: str
+    predicted_index: int
+    top_k: list[XRayClassScore]
+    probabilities: list[float]
+    preprocessed_image_data: str
+
+
+# ---------------------------------------------------------------------------
+# Augmentation
+# ---------------------------------------------------------------------------
+
+class AugmentRequest(BaseModel):
+    split: str = "train"
+    class_name: str                  # "NORMAL" | "PNEUMONIA"
+    mutations_per_image: int = Field(default=2, ge=1, le=20)
+    flip_horizontal: bool = True
+    flip_vertical: bool = False
+    flip_diagonal: bool = False
+
+
+class ClassCountResult(BaseModel):
+    class_name: str
+    originals: int
+    augmented: int
+    total: int
+    # Optional pneumonia sub-type breakdown
+    subtypes: list["ClassCountResult"] | None = None
+
+
+class AugmentResponse(BaseModel):
+    split: str
+    class_name: str
+    source_images: int
+    created: int
+    skipped: int
+    errors: list[str]
+    message: str
+
+
+# ---------------------------------------------------------------------------
+# Resolution statistics
+# ---------------------------------------------------------------------------
+
+class ResolutionClassStats(BaseModel):
+    class_name: str
+    count: int
+    median_w: int
+    median_h: int
+    median_pixels: int
+    min_w: int
+    max_w: int
+    min_h: int
+    max_h: int
+
+
+class ResolutionStats(BaseModel):
+    count: int
+    median_w: int
+    median_h: int
+    median_pixels: int
+    min_w: int
+    max_w: int
+    min_h: int
+    max_h: int
+    per_class: list[ResolutionClassStats]
+
+
+class PreprocessRequest(BaseModel):
+    target_w: int = Field(default=64, ge=16)
+    target_h: int = Field(default=64, ge=16)
+
+
+class PreprocessResponse(BaseModel):
+    target_w: int
+    target_h: int
+    splits: dict[str, int]   # split name → number of images written
+    total_written: int
+    errors: list[str]
+    message: str

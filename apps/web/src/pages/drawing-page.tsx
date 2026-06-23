@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { DatasetName } from "@/shared/lib/types";
 import { PredictSection } from "@/features/predict/components/predict-section";
 import { CheckpointsSection } from "@/features/checkpoints/components/checkpoints-section";
 import { NetworkVisualizer } from "@/features/predict/components/network-visualizer";
@@ -6,9 +7,10 @@ import { NetworkVisualizer } from "@/features/predict/components/network-visuali
 interface DrawingPageProps {
     modelPath: string;
     onModelPathChange: (value: string) => void;
+    dataset: DatasetName;
 }
 
-export function DrawingPage({ modelPath, onModelPathChange }: DrawingPageProps) {
+export function DrawingPage({ modelPath, onModelPathChange, dataset }: DrawingPageProps) {
     const [animateTick, setAnimateTick] = useState(0);
 
     return (
@@ -18,6 +20,7 @@ export function DrawingPage({ modelPath, onModelPathChange }: DrawingPageProps) 
                     modelPath={modelPath}
                     onModelPathChange={onModelPathChange}
                     onPredict={() => setAnimateTick((t) => t + 1)}
+                    dataset={dataset}
                 />
                 <NetworkVisualizer
                     modelPath={modelPath}

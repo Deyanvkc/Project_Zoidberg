@@ -29,6 +29,7 @@ def load_backend(use_numba=False):
             from cnn.numba.helpers import ProblemType
             from cnn.numba.pooling_layer import PoolingLayer
             from cnn.numba.relu_layer import ReLULayer
+            from cnn.numba.dropout_layer import DropoutLayer
         except ModuleNotFoundError as exc:
             raise RuntimeError(
                 "Numba backend requested but dependencies are missing. "
@@ -43,6 +44,7 @@ def load_backend(use_numba=False):
             "ProblemType": ProblemType,
             "PoolingLayer": PoolingLayer,
             "ReLULayer": ReLULayer,
+            "DropoutLayer": DropoutLayer,
             "name": "numba",
         }
 
@@ -56,6 +58,7 @@ def load_backend(use_numba=False):
     from core.helpers import ProblemType
     from core.pooling_layer import PoolingLayer
     from core.relu_layer import ReLULayer
+    from core.dropout_layer import DropoutLayer
 
     return {
         "NeuralNetwork": NeuralNetwork,
@@ -65,6 +68,7 @@ def load_backend(use_numba=False):
         "ProblemType": ProblemType,
         "PoolingLayer": PoolingLayer,
         "ReLULayer": ReLULayer,
+        "DropoutLayer": DropoutLayer,
         "name": "python",
     }
 
@@ -190,6 +194,7 @@ def build_network(backend):
     ReLULayer = backend["ReLULayer"]
     NeuralNetwork = backend["NeuralNetwork"]
     ProblemType = backend["ProblemType"]
+    DropoutLayer = backend["DropoutLayer"]
 
     # Describe only the conv/pool stack — no manual size arithmetic needed.
     # compute_fc_input_size() derives the flattened size automatically.
@@ -214,6 +219,8 @@ def build_network(backend):
         FlattenLayer(),
         FullyConnectedLayer(input_size=fc_input_size, output_size=128),
         ReLULayer(),
+        
+        DropoutLayer(dropout_rate=0.1),
         FullyConnectedLayer(input_size=128, output_size=10),
     ]
 

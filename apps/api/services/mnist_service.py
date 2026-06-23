@@ -14,6 +14,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import train_mnist
+import train_chest_xray
 from model_io import load_model
 
 
@@ -70,7 +71,15 @@ def load_or_reuse_model(model_path: str, backend_choice: str, *, force_reload: b
         return _MODEL_STATE["network"], _MODEL_STATE["backend"]
 
     backend_arg = None if backend_choice == "auto" else backend_choice
-    network = load_model(normalized, backend=backend_arg)
+    try:
+        network = load_model(normalized, backend=backend_arg)
+    except Exception as cuda_exc:
+        if backend_choice != "python":
+            _MODEL_STATE.update({"path": None, "backend": None, "network": None})
+            network = load_model(normalized, backend="python")
+            set_model_cache(network, normalized, "python")
+            return network, "python"
+        raise cuda_exc from cuda_exc
     selected_backend = backend_from_network(network)
     set_model_cache(network, normalized, selected_backend)
     return network, selected_backend
@@ -110,6 +119,7 @@ def evaluate_saved_model(
     backend_choice: str,
     test_limit: int,
     force_reload: bool,
+    dataset: str = "mnist",
 ):
     network, backend_used = load_or_reuse_model(
         model_base_path,
@@ -117,29 +127,52 @@ def evaluate_saved_model(
         force_reload=force_reload,
     )
     limit = None if int(test_limit) == 0 else int(test_limit)
-    test_dataset, test_labels = load_test_subset(limit)
-    accuracy = train_mnist.evaluate_accuracy(network, test_dataset, test_labels)
 
-    class_correct = [0] * 10
-    class_total = [0] * 10
-    for sample, true_label in zip(test_dataset, test_labels):
-        pred = network.predict(sample)
-        predicted = int(np.argmax(pred))
-        class_total[true_label] += 1
-        if predicted == true_label:
-            class_correct[true_label] += 1
+    if dataset == "chest_Xray":
+        data_dir = REPO_ROOT / "data" / "chest_Xray"
+        te_paths, te_lbls_raw = train_chest_xray.scan_split("test", data_dir)
+        test_dataset, _, test_labels, subset_paths = train_chest_xray.build_subset(
+            te_paths, te_lbls_raw, limit=limit
+        )
+        accuracy = train_chest_xray.evaluate_accuracy(network, test_dataset, test_labels)
+        per_class_raw = train_chest_xray.evaluate_per_class(
+            network, test_dataset, test_labels, paths=subset_paths
+        )
+        per_class = []
+        for r in per_class_raw:
+            entry = {
+                "class_name": r["class_name"],
+                "correct": r["correct"],
+                "total": r["total"],
+                "accuracy": r["accuracy"],
+            }
+            if "subtypes" in r:
+                entry["subtypes"] = r["subtypes"]
+            per_class.append(entry)
+    else:
+        test_dataset, test_labels = load_test_subset(limit)
+        accuracy = train_mnist.evaluate_accuracy(network, test_dataset, test_labels)
 
-    per_class = []
-    for digit in range(10):
-        if class_total[digit]:
-            per_class.append(
-                {
-                    "digit": digit,
-                    "correct": class_correct[digit],
-                    "total": class_total[digit],
-                    "accuracy": class_correct[digit] / class_total[digit],
-                }
-            )
+        class_correct = [0] * 10
+        class_total = [0] * 10
+        for sample, true_label in zip(test_dataset, test_labels):
+            pred = network.predict(sample)
+            predicted = int(np.argmax(pred))
+            class_total[true_label] += 1
+            if predicted == true_label:
+                class_correct[true_label] += 1
+
+        per_class = []
+        for digit in range(10):
+            if class_total[digit]:
+                per_class.append(
+                    {
+                        "digit": digit,
+                        "correct": class_correct[digit],
+                        "total": class_total[digit],
+                        "accuracy": class_correct[digit] / class_total[digit],
+                    }
+                )
 
     return {
         "model_path": str(Path(model_base_path).with_suffix(".json")),

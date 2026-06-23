@@ -9,27 +9,25 @@ class ReLULayer:
     def from_config(cls, cfg: dict) -> "ReLULayer":
         return cls()
 
+    def _relu_recursive(self, value):
+        if isinstance(value, list):
+            return [self._relu_recursive(v) for v in value]
+        return value if value > 0 else 0.0
+
+    def _relu_grad_recursive(self, input_value, output_grad):
+        if isinstance(input_value, list):
+            return [
+                self._relu_grad_recursive(in_v, grad_v)
+                for in_v, grad_v in zip(input_value, output_grad)
+            ]
+        return output_grad if input_value > 0 else 0.0
+
     def forward(self, input_data):
         self.input_data = input_data
-        activated_input = []
-        
-        for i in input_data:
-            activated_input.append(max(0, i))
-        
-        return activated_input
+        return self._relu_recursive(input_data)
     
     def backward(self, output_gradient: list):
-        input_gradient = []
-        index = 0
-        
-        for o in output_gradient:
-            if self.input_data[index] > 0:
-                input_gradient.append(o)
-            else:
-                input_gradient.append(0)
-            index += 1
-
-        return input_gradient
+        return self._relu_grad_recursive(self.input_data, output_gradient)
     
     def update(self, learning_rate):
         pass

@@ -1,8 +1,9 @@
 import { apiFetch } from "@/shared/lib/http";
-import type { TrainControlResponse, TrainState } from "@/shared/lib/types";
+import type { TrainControlResponse, TrainState, DatasetName } from "@/shared/lib/types";
 
 export interface StartTrainingPayload {
     backend: "python" | "numba";
+    dataset?: DatasetName;
     epochs: number;
     learning_rate: number;
     lr_decay: number;

@@ -2,9 +2,11 @@ export type TrainingStatus = "idle" | "running" | "paused" | "stopped" | "comple
 
 export interface TrainState {
     status: TrainingStatus;
-    message: string;
+    message: str;
+    dataset?: DatasetName;
     started_at: string | null;
     updated_at: string;
+    last_event_id?: number;
     completed_epochs: number;
     last_step: number;
     total_epochs: number;
@@ -49,10 +51,17 @@ export interface EvaluateResponse {
     samples: number;
     accuracy: number;
     per_class: Array<{
-        digit: number;
+        digit?: number;
+        class_name?: string;
         correct: number;
         total: number;
         accuracy: number;
+        subtypes?: Array<{
+            class_name: string;
+            correct: number;
+            total: number;
+            accuracy: number;
+        }>;
     }>;
 }
 
@@ -84,4 +93,153 @@ export interface NetworkLayerInfo {
 export interface NetworkInfo {
     backend: string;
     layers: NetworkLayerInfo[];
+}
+
+// ---------------------------------------------------------------------------
+// Dataset selector
+// ---------------------------------------------------------------------------
+
+export type DatasetName = "mnist" | "chest_Xray";
+
+export interface DatasetInfo {
+    name: DatasetName;
+    label: string;
+    splits: string[];
+    classes: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Chest X-Ray image browser
+// ---------------------------------------------------------------------------
+
+export interface ImageMeta {
+    path: string;
+    filename: string;
+    split: string;
+    class_name: string;
+    /** Fine-grained label for PNEUMONIA images: "PNEUMONIA (Bacterial)" | "PNEUMONIA (Viral)" | "PNEUMONIA" */
+    pneumonia_subtype?: string;
+}
+
+export interface ImageListRequest {
+    split: string;
+    class_name?: string | null;
+    pneumonia_subtype?: string | null;
+    limit?: number;
+}
+
+export interface ImageListResponse {
+    items: ImageMeta[];
+    total: number;
+}
+
+export interface ThumbnailResponse {
+    path: string;
+    data_url: string;
+}
+
+// ---------------------------------------------------------------------------
+// Chest X-Ray prediction
+// ---------------------------------------------------------------------------
+
+export interface XRayClassScore {
+    class_name: string;
+    index: number;
+    score: number;
+}
+
+export interface XRayPredictRequest {
+    path: string;
+    model_base_path?: string;
+    backend_choice?: "auto" | "python" | "numba";
+    target_w?: number;
+    target_h?: number;
+    force_reload?: boolean;
+}
+
+export interface XRayPredictResponse {
+    backend: string;
+    predicted_class: string;
+    predicted_index: number;
+    top_k: XRayClassScore[];
+    probabilities: number[];
+    preprocessed_image_data: string;
+}
+
+// ---------------------------------------------------------------------------
+// Augmentation
+// ---------------------------------------------------------------------------
+
+export interface AugmentRequest {
+    split: string;
+    class_name: string;
+    mutations_per_image: number;
+    flip_horizontal: boolean;
+    flip_vertical: boolean;
+    flip_diagonal: boolean;
+}
+
+export interface AugmentResponse {
+    split: string;
+    class_name: string;
+    source_images: number;
+    created: number;
+    skipped: number;
+    errors: string[];
+    message: string;
+}
+
+export interface ClassCountResult {
+    class_name: string;
+    originals: number;
+    augmented: number;
+    total: number;
+    /** Sub-type breakdown for PNEUMONIA (Bacterial / Viral) */
+    subtypes?: ClassCountResult[];
+}
+
+// ---------------------------------------------------------------------------
+// Resolution statistics
+// ---------------------------------------------------------------------------
+
+export interface ResolutionClassStats {
+    class_name: string;
+    count: number;
+    median_w: number;
+    median_h: number;
+    median_pixels: number;
+    min_w: number;
+    max_w: number;
+    min_h: number;
+    max_h: number;
+}
+
+export interface ResolutionStats {
+    count: number;
+    median_w: number;
+    median_h: number;
+    median_pixels: number;
+    min_w: number;
+    max_w: number;
+    min_h: number;
+    max_h: number;
+    per_class: ResolutionClassStats[];
+}
+
+// ---------------------------------------------------------------------------
+// Preprocessing
+// ---------------------------------------------------------------------------
+
+export interface PreprocessRequest {
+    target_w?: number;
+    target_h?: number;
+}
+
+export interface PreprocessResponse {
+    target_w: number;
+    target_h: number;
+    splits: Record<string, number>;
+    total_written: number;
+    errors: string[];
+    message: string;
 }

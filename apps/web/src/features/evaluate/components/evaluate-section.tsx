@@ -6,16 +6,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/sha
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Select } from "@/shared/ui/select";
-import type { EvaluateResponse } from "@/shared/lib/types";
+import type { DatasetName, EvaluateResponse } from "@/shared/lib/types";
 
 import { evaluateModel } from "@/features/evaluate/lib/evaluate-api";
+import { ModelPicker } from "@/features/checkpoints/components/model-picker";
 
 interface EvaluateSectionProps {
     modelPath: string;
     onModelPathChange: (value: string) => void;
+    dataset?: DatasetName;
 }
 
-export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectionProps) {
+export function EvaluateSection({ modelPath, onModelPathChange, dataset = "mnist" }: EvaluateSectionProps) {
     const [backend, setBackend] = useState<"auto" | "python" | "numba">("auto");
     const [testLimit, setTestLimit] = useState(500);
     const [forceReload, setForceReload] = useState(false);
@@ -30,6 +32,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
             const response = await evaluateModel({
                 model_base_path: modelPath,
                 backend_choice: backend,
+                dataset,
                 test_limit: testLimit,
                 force_reload: forceReload,
             });
@@ -51,10 +54,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                 <CardDescription>Run test accuracy and per-class breakdown on a saved checkpoint.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-                <div className="grid gap-2">
-                    <Label>Model path</Label>
-                    <Input value={modelPath} onChange={(event) => onModelPathChange(event.target.value)} />
-                </div>
+                <ModelPicker value={modelPath} onChange={onModelPathChange} dataset={dataset} />
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
@@ -103,20 +103,32 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted/60 text-muted-foreground">
                                     <tr>
-                                        <th className="px-3 py-2">Digit</th>
+                                        <th className="px-3 py-2">{dataset === "chest_Xray" ? "Class" : "Digit"}</th>
                                         <th className="px-3 py-2">Accuracy</th>
                                         <th className="px-3 py-2">Correct</th>
                                         <th className="px-3 py-2">Total</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {result.per_class.map((item) => (
-                                        <tr key={item.digit} className="border-t border-border">
-                                            <td className="px-3 py-2 font-medium">{item.digit}</td>
-                                            <td className="px-3 py-2">{(item.accuracy * 100).toFixed(1)}%</td>
-                                            <td className="px-3 py-2">{item.correct}</td>
-                                            <td className="px-3 py-2">{item.total}</td>
-                                        </tr>
+                                    {result.per_class.map((item, i) => (
+                                        <>
+                                            <tr key={item.class_name ?? item.digit ?? i} className="border-t border-border">
+                                                <td className="px-3 py-2 font-medium">{item.class_name ?? item.digit}</td>
+                                                <td className="px-3 py-2">{(item.accuracy * 100).toFixed(1)}%</td>
+                                                <td className="px-3 py-2">{item.correct}</td>
+                                                <td className="px-3 py-2">{item.total}</td>
+                                            </tr>
+                                            {item.subtypes?.map((sub) => (
+                                                <tr key={sub.class_name} className="border-t border-border/40 bg-muted/20">
+                                                    <td className="py-1.5 pl-8 pr-3 text-muted-foreground">
+                                                        ↳ {sub.class_name}
+                                                    </td>
+                                                    <td className="px-3 py-1.5 text-muted-foreground">{(sub.accuracy * 100).toFixed(1)}%</td>
+                                                    <td className="px-3 py-1.5 text-muted-foreground">{sub.correct}</td>
+                                                    <td className="px-3 py-1.5 text-muted-foreground">{sub.total}</td>
+                                                </tr>
+                                            ))}
+                                        </>
                                     ))}
                                 </tbody>
                             </table>

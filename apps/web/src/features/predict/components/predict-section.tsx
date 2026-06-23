@@ -7,19 +7,21 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Select } from "@/shared/ui/select";
 import { Progress } from "@/shared/ui/progress";
-import type { PredictResponse } from "@/shared/lib/types";
+import type { DatasetName, PredictResponse } from "@/shared/lib/types";
 
 import { DrawingCanvas, type DrawingCanvasHandle } from "@/features/predict/components/drawing-canvas";
 import { predictDigit } from "@/features/predict/lib/predict-api";
+import { ModelPicker } from "@/features/checkpoints/components/model-picker";
 
 interface PredictSectionProps {
     modelPath: string;
     onModelPathChange: (value: string) => void;
     /** Incremented every time a prediction fires so the visualizer can animate */
     onPredict?: () => void;
+    dataset?: DatasetName;
 }
 
-export function PredictSection({ modelPath, onModelPathChange, onPredict }: PredictSectionProps) {
+export function PredictSection({ modelPath, onModelPathChange, onPredict, dataset = "mnist" }: PredictSectionProps) {
     const [backend, setBackend] = useState<"auto" | "python" | "numba">("auto");
     const [topK, setTopK] = useState(3);
     const [reuseCachedModel, setReuseCachedModel] = useState(true);
@@ -65,10 +67,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                 <CardDescription>Sketch a digit and inspect class probabilities in real time.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-                <div className="grid gap-2">
-                    <Label>Model path</Label>
-                    <Input value={modelPath} onChange={(event) => onModelPathChange(event.target.value)} />
-                </div>
+                <ModelPicker value={modelPath} onChange={onModelPathChange} dataset={dataset} />
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
@@ -104,38 +103,46 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                     Reuse cached model (faster)
                 </label>
 
-                <DrawingCanvas ref={canvasRef} />
+                <div className="flex flex-col gap-6 md:flex-row">
+                    <div className="flex shrink-0 flex-col gap-4">
+                        <DrawingCanvas ref={canvasRef} />
 
-                <div className="flex flex-wrap gap-2">
-                    <Button onClick={runPrediction} disabled={loading}>
-                        {loading ? "Predicting..." : "Predict"}
-                    </Button>
-                    <Button
-                        variant="outline"
-                        onClick={() => {
-                            canvasRef.current?.clear();
-                            setPrediction(null);
-                            setError(null);
-                        }}
-                    >
-                        Clear Canvas
-                    </Button>
-                </div>
+                        <div className="flex flex-wrap gap-2">
+                            <Button onClick={runPrediction} disabled={loading}>
+                                {loading ? "Predicting..." : "Predict"}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    canvasRef.current?.clear();
+                                    setPrediction(null);
+                                    setError(null);
+                                }}
+                            >
+                                Clear Canvas
+                            </Button>
+                        </div>
+                    </div>
 
-                {error ? (
-                    <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">{error}</div>
-                ) : null}
+                    <div className="flex-1 space-y-3 rounded-md border border-border p-4">
+                        {error ? (
+                            <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">{error}</div>
+                        ) : null}
 
-                {prediction ? (
-                    <div className="space-y-3 rounded-md border border-border p-4">
-                        <p className="text-sm"><strong>Backend:</strong> {prediction.backend}</p>
-                        <p className="text-sm"><strong>Predicted digit:</strong> {prediction.predicted_digit}</p>
+                        <p className="text-sm"><strong>Backend:</strong> {prediction?.backend || "Waiting..."}</p>
+                        <p className="text-sm"><strong>Predicted digit:</strong> {prediction?.predicted_digit ?? "-"}</p>
                         <div className="grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-start">
-                            <img
-                                src={prediction.preprocessed_image_data}
-                                alt="Preprocessed 28x28 model input"
-                                className="h-[140px] w-[140px] rounded-md border border-border bg-black object-contain [image-rendering:pixelated]"
-                            />
+                            {prediction?.preprocessed_image_data ? (
+                                <img
+                                    src={prediction.preprocessed_image_data}
+                                    alt="Preprocessed 28x28 model input"
+                                    className="h-[140px] w-[140px] rounded-md border border-border bg-black object-contain [image-rendering:pixelated]"
+                                />
+                            ) : (
+                                <div className="flex h-[140px] w-[140px] items-center justify-center rounded-md border border-border bg-black/5 text-xs text-muted-foreground">
+                                    No input
+                                </div>
+                            )}
                             <div className="text-xs text-muted-foreground">
                                 <p className="font-medium text-foreground">Model Input Preview</p>
                                 <p>Converted to 28×28 grayscale then upscaled for visibility.</p>
@@ -143,18 +150,18 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                             </div>
                         </div>
                         <div className="space-y-2">
-                            {prediction.top_k.map((entry) => (
-                                <div key={`rank-${entry.digit}`}>
+                            {(prediction?.top_k || Array.from({ length: topK }, (_, i) => ({ digit: i, score: 0 }))).map((entry, idx) => (
+                                <div key={prediction ? `rank-${entry.digit}` : `empty-${idx}`}>
                                     <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
-                                        <span>Digit {entry.digit}</span>
-                                        <span>{(entry.score * 100).toFixed(2)}%</span>
+                                        <span>Digit {prediction ? entry.digit : '-'}</span>
+                                        <span>{prediction ? (entry.score * 100).toFixed(2) : '0.00'}%</span>
                                     </div>
-                                    <Progress value={entry.score * 100} />
+                                    <Progress value={prediction ? entry.score * 100 : 0} />
                                 </div>
                             ))}
                         </div>
                     </div>
-                ) : null}
+                </div>
             </CardContent>
         </Card>
     );

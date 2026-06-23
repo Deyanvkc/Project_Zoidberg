@@ -102,10 +102,14 @@ class PoolingLayer:
         
         
         if self.padding:
+            # Strip the 1-pixel zero border that was added in forward().
+            # input_gradient has padded dimensions; slice back to original size.
+            unpadded = [[[0.0 for ___ in range(input_width - 2)] for __ in range(input_height - 2)] for _ in range(input_depth)]
             for layer_index in range(input_depth):
-                input_gradient[layer_index] = input_gradient[layer_index][1:-1]
-                for v_index in range(input_height - 2):
-                    input_gradient[layer_index][v_index] = input_gradient[layer_index][v_index][1:-1]
+                for r in range(input_height - 2):
+                    for c in range(input_width - 2):
+                        unpadded[layer_index][r][c] = input_gradient[layer_index][r + 1][c + 1]
+            input_gradient = unpadded
             
         return input_gradient
     

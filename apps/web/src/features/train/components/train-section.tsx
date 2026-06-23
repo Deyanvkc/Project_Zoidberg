@@ -9,7 +9,7 @@ import { Label } from "@/shared/ui/label";
 import { Progress } from "@/shared/ui/progress";
 import { Select } from "@/shared/ui/select";
 import { Badge } from "@/shared/ui/badge";
-import type { TrainEvent, TrainState } from "@/shared/lib/types";
+import type { DatasetName, TrainEvent, TrainState } from "@/shared/lib/types";
 
 import {
     getTrainingState,
@@ -20,6 +20,7 @@ import {
 } from "@/features/train/lib/train-api";
 import { useTrainingEvents } from "@/features/train/hooks/use-training-events";
 import { TrainingCurvesChart } from "@/features/train/components/training-curves-chart";
+import { ModelPicker } from "@/features/checkpoints/components/model-picker";
 
 const emptyState: TrainState = {
     status: "idle",
@@ -47,7 +48,8 @@ const emptyState: TrainState = {
 
 interface TrainSectionProps {
     modelPath: string;
-    onModelPathChange: (path: string) => void;
+    onModelPathChange: (value: string) => void;
+    dataset?: DatasetName;
 }
 
 const FORM_STORAGE_KEY = "mnist-dashboard:train-form";
@@ -76,14 +78,45 @@ function loadForm(): Omit<StartTrainingPayload, "save_base_path"> {
     return defaultForm;
 }
 
-export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps) {
+// Raw string values shown in number inputs while the user is typing.
+// Committed to `form` (as numbers) on blur so intermediate keystrokes
+// (e.g. clearing a field before typing a new value) don't snap the input.
+type RawInputs = Record<
+    | "epochs" | "learning_rate" | "lr_decay" | "train_limit" | "test_limit"
+    | "checkpoint_every" | "early_stop_patience" | "lr_reduce_patience"
+    | "lr_reduce_factor" | "batch_size",
+    string
+>;
+
+function formToRaw(f: Omit<StartTrainingPayload, "save_base_path">): RawInputs {
+    return {
+        epochs: String(f.epochs),
+        learning_rate: String(f.learning_rate),
+        lr_decay: String(f.lr_decay),
+        train_limit: String(f.train_limit),
+        test_limit: String(f.test_limit),
+        checkpoint_every: String(f.checkpoint_every),
+        early_stop_patience: String(f.early_stop_patience),
+        lr_reduce_patience: String(f.lr_reduce_patience),
+        lr_reduce_factor: String(f.lr_reduce_factor),
+        batch_size: String(f.batch_size),
+    };
+}
+
+export function TrainSection({ modelPath, onModelPathChange, dataset = "mnist" }: TrainSectionProps) {
     const [state, setState] = useState<TrainState>(emptyState);
     const [error, setError] = useState<string | null>(null);
     const [form, setFormRaw] = useState(loadForm);
+    const [rawInputs, setRawInputs] = useState<RawInputs>(() => formToRaw(loadForm()));
 
-    // Tracks the updated_at timestamp of the last REST snapshot applied so we
-    // can discard SSE events that carry an older state (stale replay).
-    const lastRestTimestampRef = useRef<string>("");
+    // Tracks the highest SSE event id we have applied to React state.
+    // After a REST snapshot is fetched on reconnect, we also set this to the
+    // snapshot's last_event_id (if provided) so that already-seen replayed
+    // events are skipped — preventing stale replay from overwriting a fresh
+    // snapshot.  Using a monotone integer id is far more reliable than
+    // comparing updated_at strings (which only change on status transitions,
+    // not on every step event).
+    const lastAppliedEventIdRef = useRef<number>(0);
 
     const setForm: typeof setFormRaw = useCallback((updater) => {
         setFormRaw((prev) => {
@@ -95,13 +128,34 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
         });
     }, []);
 
+    // Commit a raw string value to the numeric form field on blur.
+    const commitRaw = useCallback(
+        (field: keyof RawInputs, fallback: number, min?: number, max?: number) => {
+            setRawInputs((prev) => {
+                let n = parseFloat(prev[field]);
+                if (!Number.isFinite(n)) n = fallback;
+                if (min !== undefined) n = Math.max(min, n);
+                if (max !== undefined) n = Math.min(max, n);
+                setForm((f) => ({ ...f, [field]: n }));
+                return { ...prev, [field]: String(n) };
+            });
+        },
+        [setForm],
+    );
+
     const running = state.status === "running";
 
     const loadState = useCallback(async () => {
         try {
             const snapshot = await getTrainingState();
-            lastRestTimestampRef.current = snapshot.updated_at;
-            setState(snapshot);
+            const snapshotEventId = snapshot.last_event_id ?? 0;
+            // Only apply the REST snapshot if it is at least as fresh as the
+            // last SSE event we've already applied.  If live SSE events have
+            // raced ahead of the snapshot, keep the newer SSE state instead.
+            if (snapshotEventId >= lastAppliedEventIdRef.current) {
+                lastAppliedEventIdRef.current = snapshotEventId;
+                setState(snapshot);
+            }
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Failed to fetch training state.");
         }
@@ -114,14 +168,13 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
 
     useTrainingEvents({
         onEvent: useCallback((event: TrainEvent) => {
-            // Discard events whose embedded state is older than the last REST
-            // snapshot we applied — this prevents stale replays from
-            // overwriting a fresher snapshot fetched on reconnect.
-            if (
-                lastRestTimestampRef.current &&
-                event.state.updated_at < lastRestTimestampRef.current
-            ) {
-                return;
+            // Only apply events we haven't seen yet (monotone id guard).
+            // This correctly handles both the initial deque replay on first
+            // connect and replays after a reconnect — regardless of whether
+            // updated_at changed between events.
+            if (typeof event.id === "number") {
+                if (event.id <= lastAppliedEventIdRef.current) return;
+                lastAppliedEventIdRef.current = event.id;
             }
             setState(event.state);
         }, []),
@@ -153,6 +206,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             const response = await startTraining({
                 ...form,
                 save_base_path: modelPath,
+                dataset,
             });
             setState(response.state);
         } catch (cause) {
@@ -207,64 +261,72 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                         <Input
                             type="number"
                             min={1}
-                            value={form.epochs}
-                            onChange={(event) => setForm((prev) => ({ ...prev, epochs: Number(event.target.value) || 1 }))}
+                            value={rawInputs.epochs}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, epochs: e.target.value }))}
+                            onBlur={() => commitRaw("epochs", 2, 1)}
                         />
                     </Field>
                     <Field label="Learning rate" hint="Step size applied to each weight update. Too high → loss diverges or oscillates. Too low → training is slow or gets stuck. Typical starting values: 0.01 for SGD, 0.001 with mini-batches.">
                         <Input
                             type="number"
                             step="0.0001"
-                            value={form.learning_rate}
-                            onChange={(event) => setForm((prev) => ({ ...prev, learning_rate: Number(event.target.value) || 0.01 }))}
+                            value={rawInputs.learning_rate}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, learning_rate: e.target.value }))}
+                            onBlur={() => commitRaw("learning_rate", 0.01)}
                         />
                     </Field>
                     <Field label="LR decay" hint="Exponential decay multiplier applied per epoch: lr = lr₀ × decay^epoch. 1.0 = no decay. Values like 0.95–0.99 gradually shrink the learning rate so the network settles into a minimum instead of overshooting it.">
                         <Input
                             type="number"
                             step="0.01"
-                            value={form.lr_decay}
-                            onChange={(event) => setForm((prev) => ({ ...prev, lr_decay: Number(event.target.value) || 1 }))}
+                            value={rawInputs.lr_decay}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, lr_decay: e.target.value }))}
+                            onBlur={() => commitRaw("lr_decay", 1)}
                         />
                     </Field>
-                    <Field label="Train samples (0=all)" hint="How many samples to draw from the 60 000-sample MNIST training set each epoch. 0 uses all 60 000. A smaller number speeds up iteration but reduces what the network sees per epoch — useful for quick experiments.">
+                    <Field label="Train samples (0=all)" hint={dataset === "chest_Xray" ? "How many images to draw from the Chest X-Ray training split each epoch. 0 uses all ~5 200 images. A smaller number speeds up iteration — useful for quick experiments." : "How many samples to draw from the 60 000-sample MNIST training set each epoch. 0 uses all 60 000. A smaller number speeds up iteration but reduces what the network sees per epoch — useful for quick experiments."}>
                         <Input
                             type="number"
                             min={0}
-                            value={form.train_limit}
-                            onChange={(event) => setForm((prev) => ({ ...prev, train_limit: Number(event.target.value) || 0 }))}
+                            value={rawInputs.train_limit}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, train_limit: e.target.value }))}
+                            onBlur={() => commitRaw("train_limit", 0, 0)}
                         />
                     </Field>
-                    <Field label="Test samples (0=all)" hint="Number of samples from the 10 000-sample MNIST test set used to compute accuracy after each epoch. 0 uses all 10 000. A smaller value makes epoch-end evaluation faster; 500–1000 is a good trade-off.">
+                    <Field label="Test samples (0=all)" hint={dataset === "chest_Xray" ? "Number of images from the Chest X-Ray validation split used to compute accuracy after each epoch. 0 uses all ~1 000 images." : "Number of samples from the 10 000-sample MNIST test set used to compute accuracy after each epoch. 0 uses all 10 000. A smaller value makes epoch-end evaluation faster; 500–1000 is a good trade-off."}>
                         <Input
                             type="number"
                             min={0}
-                            value={form.test_limit}
-                            onChange={(event) => setForm((prev) => ({ ...prev, test_limit: Number(event.target.value) || 0 }))}
+                            value={rawInputs.test_limit}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, test_limit: e.target.value }))}
+                            onBlur={() => commitRaw("test_limit", 0, 0)}
                         />
                     </Field>
                     <Field label="Checkpoint every N epochs" hint="Save a snapshot of the model weights every N completed epochs (e.g. 5 saves at epochs 5, 10, 15…). 0 disables periodic checkpoints. A final save always happens on stop or completion.">
                         <Input
                             type="number"
                             min={0}
-                            value={form.checkpoint_every}
-                            onChange={(event) => setForm((prev) => ({ ...prev, checkpoint_every: Number(event.target.value) || 0 }))}
+                            value={rawInputs.checkpoint_every}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, checkpoint_every: e.target.value }))}
+                            onBlur={() => commitRaw("checkpoint_every", 0, 0)}
                         />
                     </Field>
                     <Field label="Early stop patience" hint="Stop training automatically if the mean epoch loss does not improve for this many consecutive epochs. 0 = disabled. Prevents wasted compute and over-fitting — values of 5–10 are common.">
                         <Input
                             type="number"
                             min={0}
-                            value={form.early_stop_patience}
-                            onChange={(event) => setForm((prev) => ({ ...prev, early_stop_patience: Number(event.target.value) || 0 }))}
+                            value={rawInputs.early_stop_patience}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, early_stop_patience: e.target.value }))}
+                            onBlur={() => commitRaw("early_stop_patience", 0, 0)}
                         />
                     </Field>
                     <Field label="LR reduce patience (0=off)" hint="ReduceLROnPlateau: if the loss doesn't improve for this many epochs, multiply the learning rate by the reduce factor. Helps escape flat regions. 0 = disabled. Typical value: 3–5 epochs.">
                         <Input
                             type="number"
                             min={0}
-                            value={form.lr_reduce_patience}
-                            onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_patience: Number(event.target.value) || 0 }))}
+                            value={rawInputs.lr_reduce_patience}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, lr_reduce_patience: e.target.value }))}
+                            onBlur={() => commitRaw("lr_reduce_patience", 0, 0)}
                         />
                     </Field>
                     <Field label="LR reduce factor" hint="Multiplier applied to the learning rate when a plateau is detected (see LR reduce patience). E.g. 0.5 halves the learning rate. Must be between 0 and 1 — smaller values make a more aggressive reduction.">
@@ -273,29 +335,28 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             step="0.05"
                             min={0.01}
                             max={0.99}
-                            value={form.lr_reduce_factor}
-                            onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_factor: Number(event.target.value) || 0.5 }))}
+                            value={rawInputs.lr_reduce_factor}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, lr_reduce_factor: e.target.value }))}
+                            onBlur={() => commitRaw("lr_reduce_factor", 0.5, 0.01, 0.99)}
                         />
                     </Field>
                     <Field label="Batch size (1=SGD)" hint="Number of samples whose gradients are accumulated before a weight update. 1 = pure SGD (noisy but fast to update). Larger batches give smoother gradient estimates and can speed up training, but need a higher learning rate to compensate.">
                         <Input
                             type="number"
                             min={1}
-                            value={form.batch_size}
-                            onChange={(event) => setForm((prev) => ({ ...prev, batch_size: Math.max(1, Number(event.target.value) || 1) }))}
+                            value={rawInputs.batch_size}
+                            onChange={(e) => setRawInputs((p) => ({ ...p, batch_size: e.target.value }))}
+                            onBlur={() => commitRaw("batch_size", 1, 1)}
                         />
                     </Field>
                 </div>
 
-                <div className="grid gap-2">
-                    <Label htmlFor="save-path">Save model path</Label>
-                    <Input
-                        id="save-path"
-                        value={modelPath}
-                        onChange={(event) => onModelPathChange(event.target.value)}
-                        placeholder="checkpoints/mnist_cnn"
-                    />
-                </div>
+                <ModelPicker
+                    value={modelPath}
+                    onChange={onModelPathChange}
+                    dataset={dataset}
+                    label="Save model path"
+                />
 
                 <div className="flex flex-wrap items-center gap-2">
                     <Button onClick={handleStart} size="lg">

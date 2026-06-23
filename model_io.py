@@ -45,6 +45,7 @@ def _load_backend(backend):
         from cnn.numba.helpers import ProblemType
         from cnn.numba.pooling_layer import PoolingLayer
         from cnn.numba.relu_layer import ReLULayer
+        from cnn.numba.dropout_layer import DropoutLayer
 
         return {
             "NeuralNetwork": NeuralNetwork,
@@ -54,6 +55,7 @@ def _load_backend(backend):
             "ProblemType": ProblemType,
             "PoolingLayer": PoolingLayer,
             "ReLULayer": ReLULayer,
+            "DropoutLayer": DropoutLayer,
             "name": "numba",
         }
 
@@ -68,6 +70,7 @@ def _load_backend(backend):
         from core.helpers import ProblemType
         from core.pooling_layer import PoolingLayer
         from core.relu_layer import ReLULayer
+        from core.dropout_layer import DropoutLayer
 
         return {
             "NeuralNetwork": NeuralNetwork,
@@ -77,6 +80,7 @@ def _load_backend(backend):
             "ProblemType": ProblemType,
             "PoolingLayer": PoolingLayer,
             "ReLULayer": ReLULayer,
+            "DropoutLayer": DropoutLayer,
             "name": "python",
         }
 
@@ -139,7 +143,7 @@ def load_model(path, backend=None, use_numba=None):
     layer_registry: dict = {
         name: backend_module[name]
         for name in ("ConvolutionalLayer", "PoolingLayer", "FlattenLayer",
-                     "FullyConnectedLayer", "ReLULayer")
+                     "FullyConnectedLayer", "ReLULayer", "DropoutLayer")
         if name in backend_module
     }
 

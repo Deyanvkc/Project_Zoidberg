@@ -6,10 +6,15 @@ class NeuralNetwork:
         self.layers = layers
         self.helpers = Helpers(problem_type)
         
-    def predict(self, input_data):        
+    def set_training_mode(self, mode: bool):
+        for layer in self.layers:
+            if hasattr(layer, 'set_training'):
+                layer.set_training(mode)
+
+    def predict(self, input_data, is_training: bool = False):
+        self.set_training_mode(is_training)
         for layer in self.layers:
             input_data = layer.forward(input_data)
-            
         return self.helpers.activate(logits=input_data)
     
     def train(self, dataset, true_labels, epochs, learning_rate: float = 0.01,
@@ -61,7 +66,7 @@ class NeuralNetwork:
 
             for j in range(first_step, effective_epoch_nb):
                 idx = indices[j]
-                logits = self.predict(dataset[idx])
+                logits = self.predict(dataset[idx], is_training=True)
 
                 computed_error = self.helpers.compute_error(
                     y_prediction=logits, y_true=true_labels[idx]

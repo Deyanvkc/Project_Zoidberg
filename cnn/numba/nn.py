@@ -1,9 +1,27 @@
 import random
 
+from numba import cuda
+
 try:
     from .helpers import ProblemType, Helpers
 except ImportError:
     from helpers import ProblemType, Helpers
+
+
+def _flush_cuda_deallocations() -> None:
+    """Eagerly free pending CUDA allocations while the context is still live.
+
+    Every cuda.to_device() call inside forward/backward/update leaves a
+    deferred cuMemFree in the weakref finalizer queue.  If the CUDA context
+    dies before Python's GC drains that queue the finalizer raises
+    CudaAPIError [700].  Calling this after each batch drains the queue
+    synchronously and keeps VRAM usage bounded.
+    """
+    try:
+        ctx = cuda.current_context()
+        ctx.deallocations.clear()
+    except Exception:
+        pass  # no active context — nothing to do
 
 
 class NeuralNetwork:
@@ -11,11 +29,16 @@ class NeuralNetwork:
         self.layers = layers
         self.helpers = Helpers(problem_type)
 
-    def predict(self, input_data):
+    def _forward(self, input_data, *, training: bool):
         for layer in self.layers:
+            if hasattr(layer, "set_training"):
+                layer.set_training(training)
             input_data = layer.forward(input_data)
+        return input_data
 
-        return self.helpers.activate(logits=input_data)
+    def predict(self, input_data):
+        logits = self._forward(input_data, training=False)
+        return self.helpers.activate(logits=logits)
 
     def train(self, dataset, true_labels, epochs, learning_rate: float = 0.01,
               on_step=None, on_epoch_end=None,
@@ -64,7 +87,8 @@ class NeuralNetwork:
 
             for j in range(first_step, effective_epoch_nb):
                 idx = indices[j]
-                logits = self.predict(dataset[idx])
+                logits = self._forward(dataset[idx], training=True)
+                logits = self.helpers.activate(logits=logits)
 
                 computed_error = self.helpers.compute_error(
                     y_prediction=logits,
@@ -85,6 +109,7 @@ class NeuralNetwork:
                 if is_batch_end:
                     for layer in self.layers:
                         layer.update_accumulated(learning_rate)
+                    _flush_cuda_deallocations()
                     batch_pos = 0
                     if j < effective_epoch_nb - 1:
                         for layer in self.layers:
