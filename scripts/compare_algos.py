@@ -5,7 +5,7 @@ Usage :
         --output report/cv_results.json
 
 Le script :
-1. Charge ``chest_xray`` train+test concatene en RAM (pour pouvoir folder)
+1. Charge ``chest_xray/train`` en RAM (le ``test`` officiel reste tenu a part)
 2. Pour chaque approche listee dans ``APPROACHES``, lance un K-Fold via
    ``src.cross_validation.run_cv`` et stocke les resultats
 3. Ecrit un JSON consolide (par approche : per_fold + aggregated)
@@ -29,6 +29,16 @@ if str(_REPO_ROOT) not in sys.path:
 
 from src.cross_validation import run_cv  # noqa: E402
 from src.dataset.loader import PneumoniaDataset  # noqa: E402
+
+
+def _resolve_dataset_root(split: str) -> Path:
+    for name in ("chest_xray", "chest_Xray"):
+        candidate = _REPO_ROOT / "data" / name / split
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(
+        f"Dataset introuvable pour le split '{split}' sous data/chest_xray ou data/chest_Xray"
+    )
 
 
 # Adapter : transforme un BaselineModel pour qu'il accepte une signature uniforme
@@ -71,15 +81,14 @@ APPROACHES_FLAT = {
 
 
 def _load_pneumonia_flat(train_limit: int | None, seed: int):
-    """Charge train+test pneumonie en mode flat 1D pour LR/MLP.
+    """Charge le split train pneumonie en mode flat 1D pour LR/MLP.
 
-    Concatene train + test en un seul pool puisqu'on va folder dessus
-    (le test ``officiel`` n'est plus utilise dans une CV : chaque fold
-    a son propre val).
+    Le test officiel Kaggle n'est pas inclus dans la CV. Il reste reserve a
+    l'evaluation finale du modele selectionne par validation/CV.
     """
     print("[load] train ...")
     ds_train = PneumoniaDataset(
-        root=_REPO_ROOT / "data" / "chest_xray" / "train",
+        root=_resolve_dataset_root("train"),
         image_size=64,
         output_format="flat",
         n_classes=2,
@@ -87,22 +96,8 @@ def _load_pneumonia_flat(train_limit: int | None, seed: int):
         seed=seed,
         verbose=False,
     )
-    X_tr, y_tr = ds_train.load()
-
-    print("[load] test ...")
-    ds_test = PneumoniaDataset(
-        root=_REPO_ROOT / "data" / "chest_xray" / "test",
-        image_size=64,
-        output_format="flat",
-        n_classes=2,
-        seed=seed,
-        verbose=False,
-    )
-    X_te, y_te = ds_test.load()
-
-    X = X_tr + X_te
-    y = y_tr + y_te
-    print(f"[load] total = {len(X)} images (train {len(X_tr)} + test {len(X_te)})")
+    X, y = ds_train.load()
+    print(f"[load] train total = {len(X)} images")
 
     # Optionnel : sous-echantillonnage stratifie pour aller vite
     if train_limit is not None and train_limit < len(X):
@@ -129,7 +124,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--k", type=int, default=5, help="Nombre de folds K-Fold.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--train-limit", type=int, default=None,
-                        help="Sous-echantillonne le dataset complet (smoke test).")
+                        help="Sous-echantillonne le split train (smoke test).")
     parser.add_argument("--output", type=str, default="report/cv_results.json")
     args = parser.parse_args(argv)
 
@@ -142,6 +137,9 @@ def main(argv: list[str] | None = None) -> None:
     all_results: dict = {
         "k": args.k,
         "seed": args.seed,
+        "split_policy": "stratified_kfold_on_train_only",
+        "official_test_reserved": True,
+        "official_test_path": "data/chest_xray/test",
         "n_samples": len(X),
         "approaches": {},
     }

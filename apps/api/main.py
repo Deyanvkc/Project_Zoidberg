@@ -113,7 +113,9 @@ def evaluate(payload: EvaluateRequest) -> dict:
         return evaluate_saved_model(
             model_base_path=payload.model_base_path,
             backend_choice=payload.backend_choice,
+            dataset=payload.dataset,
             test_limit=payload.test_limit,
+            pneumonia_image_size=payload.pneumonia_image_size,
             force_reload=payload.force_reload,
         )
     except FileNotFoundError as exc:
@@ -128,8 +130,10 @@ def predict(payload: PredictRequest) -> dict:
         return predict_drawn_digit(
             model_base_path=payload.model_base_path,
             backend_choice=payload.backend_choice,
+            dataset=payload.dataset,
             image_data=payload.image_data,
             top_k=payload.top_k,
+            pneumonia_image_size=payload.pneumonia_image_size,
             force_reload=payload.force_reload,
         )
     except FileNotFoundError as exc:

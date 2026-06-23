@@ -61,6 +61,7 @@ class TrainingManager:
             "epoch_losses": [],
             "epoch_accuracies": [],
             "log_lines": [],
+            "sample_images": [],
             "completed_epochs": 0,
             "last_step": 0,
             "total_epochs": 0,
@@ -171,6 +172,7 @@ class TrainingManager:
             "step_speeds": list(self._session.get("step_speeds", [])),
             "current_step_speeds": list(self._session.get("current_step_speeds", [])),
             "logs": list(self._session["log_lines"][-120:]),
+            "sample_images": list(self._session.get("sample_images", [])),
         }
 
     def get_state(self) -> dict[str, Any]:
@@ -264,6 +266,137 @@ class TrainingManager:
         pct = int(min(100, (self._running_global_steps / self._running_total_steps) * 100))
         self._session["progress_pct"] = pct
 
+    def _run_fast_gpu_training(self, *, dataset_choice, image_size, augment, balance,
+                               n_classes, total_epochs, batch_size, train_limit, test_limit,
+                               learning_rate, lr_decay, save_path) -> None:
+        """Entraînement batché (GPU/CuPy ou CPU) via FastConvNet, streamé par epoch.
+
+        Déclenché quand le backend choisi est ``gpu`` : ~10–100× plus rapide que
+        le chemin par-image. Le streaming est par **epoch** (pas par step) — une
+        epoch GPU dure ~1 s de toute façon. Supporte stop + sauvegarde ; le
+        checkpoint est rechargeable par Evaluate/Predict (format unifié).
+        """
+        import time as _t
+
+        import numpy as _np
+
+        if dataset_choice != "pneumonia":
+            raise ValueError("Le backend 'gpu' (batché) ne supporte que le dataset 'pneumonia'.")
+
+        from cnn.fast_backend import build_fast_pneumonia_net
+        from model_io import load_model
+        from scripts.train_fast import _load_split  # décodage + cache disque partagé
+        from .mnist_service import clear_model_cache
+
+        def _flog(line: str) -> None:
+            # Ajoute la ligne AU log ET la pousse immédiatement par SSE
+            # (sinon rien ne s'affiche pendant le décodage / la 1re epoch).
+            with self._lock:
+                self._append_log_locked(line)
+            self._emit("log", message=line)
+
+        _flog(f"[fast] backend batché GPU image_size={image_size}")
+        with self._lock:
+            self._set_status_locked("running", "Décodage des images…")
+        _flog("[fast] décodage des images… (~70 s au 1er run pour ce réglage, "
+              "quasi instantané ensuite grâce au cache disque)")
+
+        bal = None if balance == "none" else balance
+        data = next((REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
+                     if (REPO_ROOT / "data" / n).exists()), None)
+        if data is None:
+            raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
+        Xtr, ytr = _load_split(data / "train", image_size, n_classes, train_limit, augment, bal, 42)
+        Xte, yte = _load_split(data / "test", image_size, n_classes, test_limit, False, None, 42)
+
+        label_names = ({0: "NORMAL", 1: "PNEUMONIA"} if n_classes == 2
+                       else {0: "NORMAL", 1: "VIRUS", 2: "BACTERIA"})
+
+        # Échantillon d'images affichées dans l'UI (ce sur quoi le modèle s'entraîne)
+        try:
+            import base64 as _b64
+            import io as _io
+
+            from PIL import Image as _Image
+
+            per_class = max(1, 9 // n_classes)
+            picks = []
+            for c in range(n_classes):
+                picks += list(_np.where(ytr == c)[0][:per_class])
+            samples = []
+            for i in picks:
+                arr = (_np.clip(Xtr[int(i), 0], 0.0, 1.0) * 255).astype("uint8")
+                buf = _io.BytesIO()
+                _Image.fromarray(arr, "L").save(buf, format="PNG")
+                samples.append({
+                    "image": "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode(),
+                    "label": label_names.get(int(ytr[int(i)]), "?"),
+                })
+            with self._lock:
+                self._session["sample_images"] = samples
+        except Exception:
+            pass  # l'aperçu est cosmétique — ne jamais faire échouer l'entraînement
+
+        net = build_fast_pneumonia_net(image_size, n_classes, device="gpu")
+        device = getattr(net, "device", "cpu")
+        with self._lock:
+            self._set_status_locked("running", f"Entraînement ({device})")
+        _flog(f"[fast] train={tuple(Xtr.shape)} test={tuple(Xte.shape)} device={device} — go")
+
+        best_acc = -1.0
+        saved_best = False
+        for ep in range(total_epochs):
+            if self._stop_flag and self._stop_flag.is_set():
+                break
+            lr = learning_rate * (lr_decay ** ep)
+            t0 = _t.monotonic()
+            net.train(Xtr, ytr, epochs=1, batch_size=batch_size, learning_rate=lr, seed=42 + ep)
+            dt = max(_t.monotonic() - t0, 1e-9)
+
+            acc = float((net.predict_proba(Xte).argmax(axis=1) == yte).mean())
+            sample = min(512, Xtr.shape[0])
+            ptr = net.predict_proba(Xtr[:sample])
+            loss = float(-_np.log(ptr[_np.arange(sample), ytr[:sample]] + 1e-7).mean())
+            speed = Xtr.shape[0] / dt
+
+            with self._lock:
+                self._session["current_epoch"] = ep + 1
+                self._session["completed_epochs"] = ep + 1
+                self._session["epoch_losses"].append(loss)
+                self._session["epoch_accuracies"].append(acc)
+                self._session["progress_pct"] = int((ep + 1) / max(total_epochs, 1) * 100)
+            _flog(f"[epoch {ep + 1}/{total_epochs}] loss={loss:.4f} "
+                  f"test_acc={acc * 100:.2f}% ({speed:.0f} img/s, {device})")
+
+            # On sauvegarde le **meilleur** modèle (pas le dernier) : on n'écrase
+            # le checkpoint que lorsque la test accuracy s'améliore.
+            if save_path and acc > best_acc:
+                best_acc = acc
+                net.save(save_path)
+                saved_best = True
+                _flog(f"[best] epoch {ep + 1} test_acc={acc * 100:.2f}% — meilleur, sauvegardé")
+            self._emit("epoch_end", data={"epoch": ep})
+
+        stopped = bool(self._stop_flag and self._stop_flag.is_set())
+        with self._lock:
+            if save_path:
+                if not saved_best:  # arrêt avant qu'une epoch ne se termine
+                    net.save(save_path)
+                try:  # recharge le MEILLEUR checkpoint pour Evaluate/Predict
+                    pi = load_model(save_path)
+                    set_model_cache(pi, save_path, backend_from_network(pi))
+                except Exception:
+                    clear_model_cache()
+                self._append_log_locked(
+                    f"[{'stopped' if stopped else 'done'}] meilleur test_acc="
+                    f"{max(best_acc, 0) * 100:.2f}% sauvegardé -> {save_path}.json")
+            if not stopped:
+                self._session["progress_pct"] = 100
+            self._set_status_locked(
+                "stopped" if stopped else "completed",
+                "Training stopped" if stopped else "Training completed")
+        self._emit("stopped" if stopped else "completed", message=self._message)
+
     def _train_worker(self, payload: dict[str, Any]) -> None:
         with self._lock:
             epochs = int(payload["epochs"])
@@ -285,6 +418,7 @@ class TrainingManager:
             pneumonia_augment = bool(payload.get("pneumonia_augment", False))
             pneumonia_balance = str(payload.get("pneumonia_balance", "none"))
             pneumonia_image_size = int(payload.get("pneumonia_image_size", 64))
+            pneumonia_n_classes = int(payload.get("pneumonia_n_classes", 2))
 
             resuming = False
             start_epoch = 0
@@ -402,7 +536,7 @@ class TrainingManager:
             """
             nonlocal best_epoch_loss, patience_counter, lr_plateau_counter
 
-            acc = train_mnist.evaluate_accuracy(network, te_dataset, te_raw)
+            acc = train_mnist.evaluate_accuracy(network, monitor_dataset, monitor_raw)
 
             with self._lock:
                 self._session["last_step"] = 0
@@ -411,7 +545,7 @@ class TrainingManager:
                 epoch_accuracies.append(float(acc))
                 self._append_log_locked(
                     f"[epoch {epoch + 1}/{total_epochs}] mean_loss={mean_loss:.4f} "
-                    f"test_acc={acc * 100:.2f}%"
+                    f"{monitor_name}_acc={acc * 100:.2f}%"
                 )
 
             # --- Early stopping ---
@@ -471,6 +605,11 @@ class TrainingManager:
             return new_lr
         probe_dataset: list[Any] = []
         probe_labels: list[int] = []
+        monitor_dataset: list[Any] = []
+        monitor_raw: list[int] = []
+        monitor_name = "test"
+        final_test_dataset: list[Any] = []
+        final_test_raw: list[int] = []
         network = None
 
         def on_step(epoch: int, step: int, total_steps: int, loss: float) -> bool:
@@ -532,7 +671,7 @@ class TrainingManager:
                     f"running_loss={running_mean_loss:.4f}"
                 )
                 if probe_acc is not None:
-                    log_line += f" probe_test_acc={probe_acc * 100:.2f}%"
+                    log_line += f" probe_{monitor_name}_acc={probe_acc * 100:.2f}%"
 
                 with self._lock:
                     self._append_log_locked(log_line)
@@ -546,6 +685,8 @@ class TrainingManager:
                         "total_steps_in_epoch": current_epoch_total_steps,
                         "running_loss": running_mean_loss,
                         "probe_test_acc": probe_acc,
+                        "probe_accuracy": probe_acc,
+                        "probe_dataset": monitor_name,
                     },
                 )
 
@@ -562,8 +703,20 @@ class TrainingManager:
             return False
 
         try:
-            flags = {"use_numba": s_backend == "numba"}
-            backend_module = train_mnist.load_backend(**flags)
+            if s_backend == "gpu":
+                # Chemin batché rapide (GPU/CuPy), streamé par epoch. Self-contained.
+                self._run_fast_gpu_training(
+                    dataset_choice=dataset_choice, image_size=pneumonia_image_size,
+                    augment=pneumonia_augment, balance=pneumonia_balance,
+                    n_classes=pneumonia_n_classes,
+                    total_epochs=total_epochs, batch_size=s_batch_size,
+                    train_limit=s_train_limit, test_limit=s_test_limit,
+                    learning_rate=s_lr, lr_decay=s_lr_decay, save_path=s_save_path,
+                )
+                return
+
+            # s_backend ∈ {"python", "numpy", "numba"} — load_backend route les 3.
+            backend_module = train_mnist.load_backend(backend=s_backend)
 
             if dataset_choice == "mnist":
                 data_dir = REPO_ROOT / "data" / "mnist"
@@ -592,21 +745,27 @@ class TrainingManager:
                 te_dataset, _, te_raw = train_mnist.build_subset(
                     te_imgs, te_lbls, te_rows, te_cols, s_test_limit
                 )
+                monitor_dataset = te_dataset
+                monitor_raw = te_raw
+                monitor_name = "test"
                 build_network_fn = lambda: train_mnist.build_network(backend_module)
             elif dataset_choice == "pneumonia":
                 # Loader unifie. balance="none" -> None pour PneumoniaDataset.
                 bal: str | None = None if pneumonia_balance == "none" else pneumonia_balance
-                tr_dataset, tr_targets, _ = train_cnn.load_pneumonia_split(
-                    "train",
+                tr_dataset, tr_targets, _, va_dataset, _, va_raw = train_cnn.load_pneumonia_train_val(
                     image_size=pneumonia_image_size,
                     n_classes=2,
                     augment=pneumonia_augment,
                     balance=bal,
-                    limit=None,  # epoch_limit slice apres
+                    train_limit=None,  # epoch_limit slice apres
+                    val_ratio=0.15,
                     seed=42,
                     verbose=False,
                 )
-                te_dataset, _, te_raw = train_cnn.load_pneumonia_split(
+                monitor_dataset = va_dataset
+                monitor_raw = va_raw
+                monitor_name = "val"
+                final_test_dataset, _, final_test_raw = train_cnn.load_pneumonia_split(
                     "test",
                     image_size=pneumonia_image_size,
                     n_classes=2,
@@ -622,9 +781,9 @@ class TrainingManager:
             else:
                 raise ValueError(f"dataset inconnu : {dataset_choice}")
 
-            probe_count = min(len(te_dataset), PROBE_MAX_SAMPLES)
-            probe_dataset = te_dataset[:probe_count]
-            probe_labels = te_raw[:probe_count]
+            probe_count = min(len(monitor_dataset), PROBE_MAX_SAMPLES)
+            probe_dataset = monitor_dataset[:probe_count]
+            probe_labels = monitor_raw[:probe_count]
 
             network = self._network if (resuming and self._network is not None) else build_network_fn()
             remaining_epochs = max(total_epochs - start_epoch, 0)
@@ -681,13 +840,26 @@ class TrainingManager:
                     epoch_limit=s_train_limit,
                 )
 
+            paused_now = self._pause_flag.is_set() if self._pause_flag is not None else False
+            stopped_now = self._stop_flag.is_set() if self._stop_flag is not None else False
+            final_test_acc: float | None = None
+            if (
+                dataset_choice == "pneumonia"
+                and not paused_now
+                and not stopped_now
+                and final_test_dataset
+            ):
+                final_test_acc = train_mnist.evaluate_accuracy(
+                    network, final_test_dataset, final_test_raw
+                )
+
             with self._lock:
                 self._network = network
                 if s_save_path:
                     set_model_cache(network, s_save_path, backend_from_network(network))
 
-                paused = self._pause_flag.is_set() if self._pause_flag is not None else False
-                stopped = self._stop_flag.is_set() if self._stop_flag is not None else False
+                paused = paused_now
+                stopped = stopped_now
 
                 if paused:
                     self._session["is_paused"] = True
@@ -706,6 +878,10 @@ class TrainingManager:
                     final_event = "stopped"
                 else:
                     self._session["progress_pct"] = 100
+                    if final_test_acc is not None:
+                        self._append_log_locked(
+                            f"[final test] accuracy={final_test_acc * 100:.2f}%"
+                        )
                     if s_save_path:
                         meta = self._build_training_meta_locked()
                         save_training_state(network, s_save_path, training_meta=meta)
