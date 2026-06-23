@@ -1,4 +1,4 @@
-data/*
+dataset/*
 src/dataset/chest_Xray/*
 checkpoints/*
 __pycache__
