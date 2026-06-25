@@ -1,0 +1,28 @@
+[
+  {
+    "model_name": "SVM_RBF_HOG_LBP",
+    "dataset_name": "chest_Xray",
+    "metrics": {
+      "accuracy": 0.8653846153846154,
+      "precision": 0.8574766355140186,
+      "recall": 0.941025641025641,
+      "f1": 0.8973105134474327,
+      "specificity": 0.7393162393162394,
+      "roc_auc": 0.9330046022353714,
+      "pr_auc": 0.9553444480518306,
+      "brier_score": 0.19343687693467865,
+      "log_loss": 1.342057303023173
+    },
+    "confusion_matrix": [
+      [
+        173,
+        61
+      ],
+      [
+        23,
+        367
+      ]
+    ],
+    "threshold_used": 0.98
+  }
+]
