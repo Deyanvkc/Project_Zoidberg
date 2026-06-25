@@ -24,7 +24,13 @@ class BaselineTrainer:
             image_size=64,
             output_format="flat",
             n_classes=2,
-            balance_strategy=None
+            augmentations=[
+                ("rotation", {"max_angle": 10, "p": 0.5}),
+                ("zoom", {"scale_min": 0.9, "scale_max": 1.1, "p": 0.5}),
+                ("brightness", {"factor_range": [0.8, 1.2], "p": 0.4}),
+                ("contrast", {"factor_range": [0.8, 1.2], "p": 0.4})
+            ],
+            balance_strategy="oversample"
         )
         self.X_train, self.Y_train = ds.load()
 
@@ -41,5 +47,5 @@ if __name__ == "__main__":
     dossier_racine = os.path.abspath(os.path.join(dossier_script, '..', '..'))
     data_directory = os.path.join(dossier_racine, "dataset", "chest_xray", "train")
     
-    trainer = BaselineTrainer(data_dir=data_directory, epochs=31, learning_rate=0.005)
+    trainer = BaselineTrainer(data_dir=data_directory, epochs=120, learning_rate=0.003)
     trainer.run()

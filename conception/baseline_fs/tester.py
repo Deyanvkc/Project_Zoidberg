@@ -34,22 +34,15 @@ class BaselineTester:
         print("Chargement des données de test...")
         self.load_data()
 
-        bonnes_predictions = 0
-        for i in range(len(self.X_test)):
-            probabilite = self.model.predict(self.X_test[i])
-            prediction_finale = 1 if probabilite > 0.5 else 0
-
-            if prediction_finale == self.Y_test[i]:
-                bonnes_predictions += 1
-
-        precision = bonnes_predictions / len(self.X_test) * 100
-        print(f"Précision du modèle : {precision}%")
-        return precision
+        print("Évaluation du modèle Baseline...")
+        report = self.model.evaluate(self.X_test, self.Y_test)
+        print(f"\nPrécision globale : {report['accuracy'] * 100:.2f}%")
+        return report['accuracy'] * 100
 
 if __name__ == "__main__":
     dossier_script = os.path.dirname(__file__)
     dossier_racine = os.path.abspath(os.path.join(dossier_script, '..', '..'))
-    data_directory = os.path.join(dossier_racine, "data", "chest_Xray", "test")
+    data_directory = os.path.join(dossier_racine, "dataset", "chest_xray", "test")
 
     tester = BaselineTester(data_dir=data_directory, epochs=120)
     tester.run()

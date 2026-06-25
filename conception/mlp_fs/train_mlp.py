@@ -24,12 +24,18 @@ if __name__ == "__main__":
         image_size=64,
         output_format="flat",
         n_classes=2,
-        balance_strategy=None
+        augmentations=[
+            ("rotation", {"max_angle": 10, "p": 0.5}),
+            ("zoom", {"scale_min": 0.9, "scale_max": 1.1, "p": 0.5}),
+            ("brightness", {"factor_range": [0.8, 1.2], "p": 0.4}),
+            ("contrast", {"factor_range": [0.8, 1.2], "p": 0.4})
+        ],
+        balance_strategy="oversample"
     )
     X_train, Y_train = ds.load()
 
-    neurones = 18
-    epochs = 1
+    neurones = 16
+    epochs = 45
     learning_rate = 0.005
 
     mlp = MLP(neurones=neurones, epochs=epochs, learning_rate=learning_rate)
