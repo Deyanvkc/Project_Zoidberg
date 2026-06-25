@@ -21,7 +21,10 @@ interface PredictSectionProps {
 
 export function PredictSection({ modelPath, onModelPathChange, onPredict }: PredictSectionProps) {
     const [backend, setBackend] = useState<"auto" | "python" | "numba">("auto");
+    const [dataset, setDataset] = useState<"mnist" | "pneumonia">("pneumonia");
     const [topK, setTopK] = useState(3);
+    const [pneumoniaImageSize, setPneumoniaImageSize] = useState(64);
+    const [uploadedImage, setUploadedImage] = useState<string>("");
     const [reuseCachedModel, setReuseCachedModel] = useState(true);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -29,20 +32,35 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
 
     const canvasRef = useRef<DrawingCanvasHandle | null>(null);
 
-    const runPrediction = async () => {
-        if (!canvasRef.current) {
+    const handleFileChange = (file: File | undefined) => {
+        setPrediction(null);
+        setError(null);
+        if (!file) {
+            setUploadedImage("");
             return;
         }
+        const reader = new FileReader();
+        reader.onload = () => setUploadedImage(String(reader.result || ""));
+        reader.onerror = () => setError("Could not read selected image.");
+        reader.readAsDataURL(file);
+    };
+
+    const runPrediction = async () => {
         setLoading(true);
         setError(null);
 
         try {
-            const imageData = canvasRef.current.toDataURL();
+            const imageData = dataset === "mnist" ? canvasRef.current?.toDataURL() : uploadedImage;
+            if (!imageData) {
+                throw new Error(dataset === "mnist" ? "Draw a digit before predicting." : "Select a chest X-ray image before predicting.");
+            }
             const response = await predictDigit({
                 model_base_path: modelPath,
                 backend_choice: backend,
+                dataset,
                 image_data: imageData,
                 top_k: topK,
+                pneumonia_image_size: pneumoniaImageSize,
                 force_reload: !reuseCachedModel,
             });
             setPrediction(response);
@@ -60,9 +78,9 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4" />
-                    Draw and Predict
+                    Predict
                 </CardTitle>
-                <CardDescription>Sketch a digit and inspect class probabilities in real time.</CardDescription>
+                <CardDescription>Upload a chest X-ray or use the MNIST drawing mode for legacy checkpoints.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="grid gap-2">
@@ -71,6 +89,21 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                        <Label>Dataset</Label>
+                        <Select
+                            value={dataset}
+                            options={[
+                                { value: "pneumonia", label: "Chest X-Ray" },
+                                { value: "mnist", label: "MNIST" },
+                            ]}
+                            onChange={(event) => {
+                                setDataset(event.target.value as "mnist" | "pneumonia");
+                                setPrediction(null);
+                                setError(null);
+                            }}
+                        />
+                    </div>
                     <div className="grid gap-2">
                         <Label>Backend</Label>
                         <Select
@@ -93,6 +126,17 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                             onChange={(event) => setTopK(Math.min(10, Math.max(1, Number(event.target.value) || 1)))}
                         />
                     </div>
+                    {dataset === "pneumonia" ? (
+                        <div className="grid gap-2">
+                            <Label>Image size</Label>
+                            <Input
+                                type="number"
+                                min={16}
+                                value={pneumoniaImageSize}
+                                onChange={(event) => setPneumoniaImageSize(Number(event.target.value) || 64)}
+                            />
+                        </div>
+                    ) : null}
                 </div>
 
                 <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
@@ -104,22 +148,42 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                     Reuse cached model (faster)
                 </label>
 
-                <DrawingCanvas ref={canvasRef} />
+                {dataset === "mnist" ? (
+                    <DrawingCanvas ref={canvasRef} />
+                ) : (
+                    <div className="grid gap-3">
+                        <Label>Chest X-ray image</Label>
+                        <Input
+                            type="file"
+                            accept="image/png,image/jpeg,image/jpg"
+                            onChange={(event) => handleFileChange(event.target.files?.[0])}
+                        />
+                        {uploadedImage ? (
+                            <img
+                                src={uploadedImage}
+                                alt="Selected chest X-ray"
+                                className="max-h-[360px] w-full rounded-md border border-border bg-black object-contain"
+                            />
+                        ) : null}
+                    </div>
+                )}
 
                 <div className="flex flex-wrap gap-2">
                     <Button onClick={runPrediction} disabled={loading}>
                         {loading ? "Predicting..." : "Predict"}
                     </Button>
-                    <Button
-                        variant="outline"
-                        onClick={() => {
-                            canvasRef.current?.clear();
-                            setPrediction(null);
-                            setError(null);
-                        }}
-                    >
-                        Clear Canvas
-                    </Button>
+                    {dataset === "mnist" ? (
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                canvasRef.current?.clear();
+                                setPrediction(null);
+                                setError(null);
+                            }}
+                        >
+                            Clear Canvas
+                        </Button>
+                    ) : null}
                 </div>
 
                 {error ? (
@@ -129,24 +193,25 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                 {prediction ? (
                     <div className="space-y-3 rounded-md border border-border p-4">
                         <p className="text-sm"><strong>Backend:</strong> {prediction.backend}</p>
-                        <p className="text-sm"><strong>Predicted digit:</strong> {prediction.predicted_digit}</p>
+                        <p className="text-sm"><strong>Dataset:</strong> {prediction.dataset === "pneumonia" ? "Chest X-Ray" : "MNIST"}</p>
+                        <p className="text-sm"><strong>Prediction:</strong> {prediction.predicted_class_name}</p>
                         <div className="grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-start">
                             <img
                                 src={prediction.preprocessed_image_data}
-                                alt="Preprocessed 28x28 model input"
+                                alt="Preprocessed model input"
                                 className="h-[140px] w-[140px] rounded-md border border-border bg-black object-contain [image-rendering:pixelated]"
                             />
                             <div className="text-xs text-muted-foreground">
                                 <p className="font-medium text-foreground">Model Input Preview</p>
-                                <p>Converted to 28×28 grayscale then upscaled for visibility.</p>
-                                <p className="mt-1 font-mono">Tensor shape: [1, 28, 28]</p>
+                                <p>Converted to grayscale, resized, then normalized for the CNN.</p>
+                                <p className="mt-1 font-mono">Tensor shape: [1, {prediction.dataset === "pneumonia" ? pneumoniaImageSize : 28}, {prediction.dataset === "pneumonia" ? pneumoniaImageSize : 28}]</p>
                             </div>
                         </div>
                         <div className="space-y-2">
                             {prediction.top_k.map((entry) => (
-                                <div key={`rank-${entry.digit}`}>
+                                <div key={`rank-${entry.class_id}`}>
                                     <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
-                                        <span>Digit {entry.digit}</span>
+                                        <span>{entry.class_name}</span>
                                         <span>{(entry.score * 100).toFixed(2)}%</span>
                                     </div>
                                     <Progress value={entry.score * 100} />

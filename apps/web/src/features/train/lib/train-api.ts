@@ -5,7 +5,7 @@ export type DatasetChoice = "mnist" | "pneumonia";
 export type BalanceStrategy = "none" | "oversample" | "undersample" | "class_weight";
 
 export interface StartTrainingPayload {
-    backend: "python" | "numba";
+    backend: "python" | "numpy" | "numba" | "gpu";
     /** Choix du dataset cible — pneumonia utilise data/chest_xray/, mnist utilise data/mnist/. */
     dataset: DatasetChoice;
     epochs: number;
@@ -26,6 +26,8 @@ export interface StartTrainingPayload {
     pneumonia_augment: boolean;
     pneumonia_balance: BalanceStrategy;
     pneumonia_image_size: number;
+    /** 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRALE vs BACTÉRIENNE (backend gpu) */
+    pneumonia_n_classes: 2 | 3;
 }
 
 export function getTrainingState() {

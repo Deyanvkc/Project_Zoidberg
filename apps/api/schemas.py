@@ -6,8 +6,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-BackendChoice = Literal["auto", "python", "numba"]
-TrainBackendChoice = Literal["python", "numba"]
+BackendChoice = Literal["auto", "python", "numpy", "numba"]
+TrainBackendChoice = Literal["python", "numpy", "numba", "gpu"]
 TrainingStatus = Literal["idle", "running", "paused", "stopped", "completed", "error"]
 DatasetChoice = Literal["mnist", "pneumonia"]
 
@@ -31,7 +31,9 @@ class TrainStartRequest(BaseModel):
     # Specifique pneumonia : augmente / equilibre les classes pendant le training
     pneumonia_augment: bool = False
     pneumonia_balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
-    pneumonia_image_size: int = Field(default=64, ge=16, le=256)
+    pneumonia_image_size: int = Field(default=64, ge=16)
+    # 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRAL vs BACTERIAL
+    pneumonia_n_classes: Literal[2, 3] = 2
 
 
 class TrainState(BaseModel):
@@ -49,6 +51,7 @@ class TrainState(BaseModel):
     epoch_losses: list[float]
     epoch_accuracies: list[float]
     logs: list[str]
+    sample_images: list[dict] = []
 
 
 class TrainControlResponse(BaseModel):
@@ -60,12 +63,16 @@ class TrainControlResponse(BaseModel):
 class EvaluateRequest(BaseModel):
     model_base_path: str = "checkpoints/mnist_cnn"
     backend_choice: BackendChoice = "auto"
+    dataset: DatasetChoice = "pneumonia"
     test_limit: int = Field(default=500, ge=0)
+    pneumonia_image_size: int = Field(default=64, ge=16)
     force_reload: bool = False
 
 
 class PerClassResult(BaseModel):
     digit: int
+    class_id: int
+    class_name: str
     correct: int
     total: int
     accuracy: float
@@ -87,7 +94,8 @@ class AvgMetrics(BaseModel):
 
 class EvaluateResponse(BaseModel):
     model_path: str
-    backend: Literal["python", "numba"]
+    backend: Literal["python", "numpy", "numba"]
+    dataset: DatasetChoice
     samples: int
     accuracy: float
     per_class: list[PerClassResult]
@@ -103,19 +111,26 @@ class EvaluateResponse(BaseModel):
 class PredictRequest(BaseModel):
     model_base_path: str = "checkpoints/mnist_cnn"
     backend_choice: BackendChoice = "auto"
+    dataset: DatasetChoice = "pneumonia"
     image_data: str
     top_k: int = Field(default=3, ge=1, le=10)
+    pneumonia_image_size: int = Field(default=64, ge=16)
     force_reload: bool = False
 
 
 class PredictionItem(BaseModel):
     digit: int
+    class_id: int
+    class_name: str
     score: float
 
 
 class PredictResponse(BaseModel):
-    backend: Literal["python", "numba"]
+    backend: Literal["python", "numpy", "numba"]
+    dataset: DatasetChoice
     predicted_digit: int
+    predicted_class_id: int
+    predicted_class_name: str
     top_k: list[PredictionItem]
     probabilities: list[float]
     preprocessed_image_data: str

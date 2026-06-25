@@ -15,9 +15,10 @@ if str(REPO_ROOT) not in sys.path:
 
 import train_mnist
 from model_io import load_model
+from src.dataset.loader import PneumoniaDataset
 
 
-SUPPORTED_BACKENDS = {"auto", "python", "numba"}
+SUPPORTED_BACKENDS = {"auto", "python", "numpy", "numba"}
 
 _MODEL_STATE = {
     "network": None,
@@ -35,7 +36,16 @@ def normalize_model_path(model_path: str) -> str:
 
 def backend_from_network(network) -> str:
     module_name = network.__class__.__module__
-    return "numba" if module_name.startswith("cnn.numba") else "python"
+    if module_name.startswith("cnn.numba"):
+        return "numba"
+    # NeuralNetwork est partagé entre python et numpy : on regarde les couches.
+    for layer in getattr(network, "layers", []):
+        layer_module = layer.__class__.__module__
+        if "np_backend" in layer_module:
+            return "numpy"
+        if "numba" in layer_module:
+            return "numba"
+    return "python"
 
 
 def clear_model_cache() -> None:
@@ -76,7 +86,7 @@ def load_or_reuse_model(model_path: str, backend_choice: str, *, force_reload: b
     return network, selected_backend
 
 
-def load_test_subset(test_limit: int | None):
+def load_mnist_test_subset(test_limit: int | None):
     data_dir = REPO_ROOT / "data" / "mnist"
     test_images_path = train_mnist.resolve_mnist_path(
         data_dir, "t10k-images.idx3-ubyte", "t10k-images-idx3-ubyte"
@@ -93,13 +103,53 @@ def load_test_subset(test_limit: int | None):
     return test_dataset, test_raw_labels
 
 
+def _resolve_pneumonia_root(split: str) -> Path:
+    for name in ("chest_Xray", "chest_xray"):
+        candidate = REPO_ROOT / "data" / name / split
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(
+        f"Pneumonia dataset split not found: data/chest_Xray/{split}"
+    )
+
+
+def load_pneumonia_test_subset(test_limit: int | None, image_size: int):
+    ds = PneumoniaDataset(
+        root=_resolve_pneumonia_root("test"),
+        image_size=image_size,
+        output_format="tensor3d",
+        n_classes=2,
+        augmentations=[],
+        balance_strategy=None,
+        seed=42,
+        verbose=False,
+    )
+    X, y = ds.load()
+    if test_limit is not None and test_limit < len(X):
+        import random
+        rng = random.Random(42)
+        by_class: dict[int, list[int]] = {}
+        for idx, label in enumerate(y):
+            by_class.setdefault(label, []).append(idx)
+        per_class = max(1, test_limit // len(by_class))
+        keep: list[int] = []
+        for indices in by_class.values():
+            shuffled = list(indices)
+            rng.shuffle(shuffled)
+            keep.extend(shuffled[:per_class])
+        rng.shuffle(keep)
+        X = [X[i] for i in keep]
+        y = [y[i] for i in keep]
+    return X, y
+
+
 def list_checkpoints() -> list[str]:
     ckpt_dir = REPO_ROOT / "checkpoints"
     if not ckpt_dir.exists():
         return []
     checkpoints = [
         str(p)
-        for p in ckpt_dir.glob("*.json")
+        for p in ckpt_dir.rglob("*.json")
         if not p.name.endswith("_session.json")
     ]
     return sorted(checkpoints)
@@ -108,7 +158,9 @@ def list_checkpoints() -> list[str]:
 def evaluate_saved_model(
     model_base_path: str,
     backend_choice: str,
+    dataset: str,
     test_limit: int,
+    pneumonia_image_size: int,
     force_reload: bool,
 ):
     network, backend_used = load_or_reuse_model(
@@ -117,11 +169,24 @@ def evaluate_saved_model(
         force_reload=force_reload,
     )
     limit = None if int(test_limit) == 0 else int(test_limit)
-    test_dataset, test_labels = load_test_subset(limit)
+    if dataset == "mnist":
+        test_dataset, test_labels = load_mnist_test_subset(limit)
+        class_names = [str(i) for i in range(10)]
+    elif dataset == "pneumonia":
+        test_dataset, test_labels = load_pneumonia_test_subset(limit, pneumonia_image_size)
+        class_names = ["NORMAL", "PNEUMONIA"]
+    else:
+        raise ValueError(f"Unsupported evaluation dataset: {dataset}")
+
     accuracy = train_mnist.evaluate_accuracy(network, test_dataset, test_labels)
 
-    class_correct = [0] * 10
-    class_total = [0] * 10
+    first_out = network.predict(test_dataset[0]) if test_dataset else [0]
+    n_classes = len(first_out) if isinstance(first_out, (list, tuple, np.ndarray)) else 2
+    if len(class_names) != n_classes:
+        class_names = [str(i) for i in range(n_classes)]
+
+    class_correct = [0] * n_classes
+    class_total = [0] * n_classes
     for sample, true_label in zip(test_dataset, test_labels):
         pred = network.predict(sample)
         predicted = int(np.argmax(pred))
@@ -130,14 +195,16 @@ def evaluate_saved_model(
             class_correct[true_label] += 1
 
     per_class = []
-    for digit in range(10):
-        if class_total[digit]:
+    for class_id in range(n_classes):
+        if class_total[class_id]:
             per_class.append(
                 {
-                    "digit": digit,
-                    "correct": class_correct[digit],
-                    "total": class_total[digit],
-                    "accuracy": class_correct[digit] / class_total[digit],
+                    "digit": class_id,
+                    "class_id": class_id,
+                    "class_name": class_names[class_id],
+                    "correct": class_correct[class_id],
+                    "total": class_total[class_id],
+                    "accuracy": class_correct[class_id] / class_total[class_id],
                 }
             )
 
@@ -145,11 +212,6 @@ def evaluate_saved_model(
     # (matrice de confusion, F1 macro, etc.)
     try:
         from src.metrics import classification_report
-        # On determine n_classes depuis la sortie du reseau (10 pour MNIST,
-        # 2 ou 3 pour pneumonia). On utilise la premiere prediction comme reference.
-        first_out = network.predict(test_dataset[0]) if test_dataset else [0]
-        n_classes = len(first_out) if isinstance(first_out, (list, tuple)) else 2
-
         y_true = list(test_labels)
         y_pred = []
         y_proba = None
@@ -167,6 +229,7 @@ def evaluate_saved_model(
 
         report = classification_report(
             y_true, y_pred, y_proba=y_proba, n_classes=n_classes,
+            class_names=class_names,
         )
         rich_metrics = {
             "confusion_matrix": report["confusion_matrix"],
@@ -182,6 +245,7 @@ def evaluate_saved_model(
     return {
         "model_path": str(Path(model_base_path).with_suffix(".json")),
         "backend": backend_used,
+        "dataset": dataset,
         "samples": len(test_labels),
         "accuracy": accuracy,
         "per_class": per_class,
@@ -217,6 +281,15 @@ def _encode_preprocessed_preview(arr_28x28: np.ndarray) -> str:
     return f"data:image/png;base64,{encoded}"
 
 
+def _encode_grayscale_preview(arr: np.ndarray, size: int = 280) -> str:
+    preview = Image.fromarray((np.clip(arr, 0.0, 1.0) * 255.0).astype(np.uint8), mode="L")
+    preview = preview.resize((size, size), Image.Resampling.BILINEAR)
+    buffer = io.BytesIO()
+    preview.save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
 def preprocess_image_payload(image_data: str):
     image = _extract_image_array(image_data)
 
@@ -233,6 +306,17 @@ def preprocess_image_payload(image_data: str):
     image = np.clip(image, 0.0, 1.0)
     pil_image = Image.fromarray((image * 255.0).astype(np.uint8), mode="L")
     pil_image = pil_image.resize((28, 28), Image.Resampling.BILINEAR)
+    arr = np.asarray(pil_image, dtype=np.float32) / 255.0
+    return [arr.tolist()], arr
+
+
+def preprocess_pneumonia_payload(image_data: str, image_size: int):
+    image = _extract_image_array(image_data)
+    if image.max() > 1.0:
+        image /= 255.0
+    image = np.clip(image, 0.0, 1.0)
+    pil_image = Image.fromarray((image * 255.0).astype(np.uint8), mode="L")
+    pil_image = pil_image.resize((image_size, image_size), Image.Resampling.BILINEAR)
     arr = np.asarray(pil_image, dtype=np.float32) / 255.0
     return [arr.tolist()], arr
 
@@ -296,8 +380,10 @@ def get_network_info(
 def predict_drawn_digit(
     model_base_path: str,
     backend_choice: str,
+    dataset: str,
     image_data: str,
     top_k: int,
+    pneumonia_image_size: int,
     force_reload: bool,
 ):
     network, backend_used = load_or_reuse_model(
@@ -305,21 +391,44 @@ def predict_drawn_digit(
         backend_choice,
         force_reload=force_reload,
     )
-    cnn_tensor, normalized_28x28 = preprocess_image_payload(image_data)
+    if dataset == "mnist":
+        cnn_tensor, normalized_input = preprocess_image_payload(image_data)
+        class_names = [str(i) for i in range(10)]
+        preview = _encode_preprocessed_preview(normalized_input)
+    elif dataset == "pneumonia":
+        cnn_tensor, normalized_input = preprocess_pneumonia_payload(image_data, pneumonia_image_size)
+        class_names = ["NORMAL", "PNEUMONIA"]
+        preview = _encode_grayscale_preview(normalized_input)
+    else:
+        raise ValueError(f"Unsupported prediction dataset: {dataset}")
+
     probabilities = network.predict(cnn_tensor)
 
     if not isinstance(probabilities, (list, tuple, np.ndarray)):
         probabilities = [float(probabilities)]
     probabilities = [float(v) for v in probabilities]
+    if len(class_names) != len(probabilities):
+        class_names = [str(i) for i in range(len(probabilities))]
 
-    predicted_digit = int(np.argmax(probabilities))
-    top_k = max(1, min(int(top_k), 10))
+    predicted_class_id = int(np.argmax(probabilities))
+    top_k = max(1, min(int(top_k), len(probabilities)))
     ranking = sorted(enumerate(probabilities), key=lambda x: x[1], reverse=True)[:top_k]
 
     return {
         "backend": backend_used,
-        "predicted_digit": predicted_digit,
-        "top_k": [{"digit": d, "score": s} for d, s in ranking],
+        "dataset": dataset,
+        "predicted_digit": predicted_class_id,
+        "predicted_class_id": predicted_class_id,
+        "predicted_class_name": class_names[predicted_class_id],
+        "top_k": [
+            {
+                "digit": class_id,
+                "class_id": class_id,
+                "class_name": class_names[class_id],
+                "score": score,
+            }
+            for class_id, score in ranking
+        ],
         "probabilities": probabilities,
-        "preprocessed_image_data": _encode_preprocessed_preview(normalized_28x28),
+        "preprocessed_image_data": preview,
     }

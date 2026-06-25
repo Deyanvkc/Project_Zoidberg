@@ -53,7 +53,7 @@ interface TrainSectionProps {
 const FORM_STORAGE_KEY = "pneumonia-lab:train-form";
 
 const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
-    backend: "python",
+    backend: "gpu",
     dataset: "pneumonia",
     epochs: 2,
     learning_rate: 0.001,
@@ -70,6 +70,7 @@ const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     pneumonia_augment: false,
     pneumonia_balance: "none",
     pneumonia_image_size: 64,
+    pneumonia_n_classes: 2,
 };
 
 function loadForm(): Omit<StartTrainingPayload, "save_base_path"> {
@@ -207,14 +208,16 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, dataset: event.target.value as "mnist" | "pneumonia" }))}
                         />
                     </Field>
-                    <Field label="Backend" hint="Python runs on the CPU using pure Python/NumPy — safe and portable. Numba compiles the inner loops to CUDA GPU kernels for a large speed-up, but requires a compatible NVIDIA GPU and the numba package.">
+                    <Field label="Backend" hint="GPU is the batched float32 backend on your NVIDIA card (CuPy) — by far the fastest (~7000 img/s); streams progress per-epoch. NumPy is the same maths vectorised on the CPU (~100x+ over pure Python, no GPU). Python is pure-Python loops — portable but slow. Numba compiles to CUDA kernels (needs the numba package). GPU falls back to CPU if CuPy isn't installed.">
                         <Select
                             value={form.backend}
                             options={[
-                                { value: "python", label: "Python (CPU)" },
+                                { value: "gpu", label: "GPU (CUDA, fastest)" },
+                                { value: "numpy", label: "NumPy (CPU, fast)" },
+                                { value: "python", label: "Python (CPU, slow)" },
                                 { value: "numba", label: "Numba (CUDA)" },
                             ]}
-                            onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numba" }))}
+                            onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numpy" | "numba" | "gpu" }))}
                         />
                     </Field>
                     <Field label="Epochs" hint="Number of full passes over the training pool. More epochs give the network more time to converge, but too many can cause over-fitting. Watch the test accuracy curve — stop when it plateaus or starts to drop.">
@@ -311,7 +314,6 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                 <Input
                                     type="number"
                                     min={16}
-                                    max={256}
                                     step={16}
                                     value={form.pneumonia_image_size}
                                     onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_image_size: Number(event.target.value) || 64 }))}
@@ -338,6 +340,16 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                     />
                                     Activée
                                 </label>
+                            </Field>
+                            <Field label="Classes" hint="2 classes = NORMAL vs PNEUMONIA (binaire). 3 classes = NORMAL vs PNEUMONIA virale vs PNEUMONIA bactérienne — tâche plus fine (le sous-typage viral/bactérien est plus difficile). Backend GPU uniquement pour l'instant.">
+                                <Select
+                                    value={String(form.pneumonia_n_classes)}
+                                    options={[
+                                        { value: "2", label: "NORMAL vs PNEUMONIA" },
+                                        { value: "3", label: "NORMAL vs VIRALE vs BACTÉRIENNE" },
+                                    ]}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_n_classes: Number(event.target.value) === 3 ? 3 : 2 }))}
+                                />
                             </Field>
                         </div>
                     </div>
@@ -397,6 +409,10 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                         <p>Speed: {state.current_speed != null ? `${state.current_speed.toFixed(1)} s/s` : "-"}</p>
                     </div>
                 </div>
+
+                {state.sample_images && state.sample_images.length > 0 ? (
+                    <TrainingSamples samples={state.sample_images} />
+                ) : null}
 
                 <TrainingCurvesChart
                     epochLosses={state.epoch_losses}
@@ -505,6 +521,39 @@ function MetricList({ title, items }: { title: string; items: string[] }) {
                 className="max-h-32 space-y-1 overflow-auto pr-1 font-mono text-xs text-muted-foreground"
             >
                 {items.length === 0 ? <p>No data yet.</p> : items.map((item, index) => <p key={`${title}-${index}`}>#{index + 1} {item}</p>)}
+            </div>
+        </div>
+    );
+}
+
+function TrainingSamples({ samples }: { samples: { image: string; label: string }[] }) {
+    return (
+        <div className="grid gap-2">
+            <Label>Images d'entraînement (échantillon)</Label>
+            <div className="flex flex-wrap gap-3 rounded-md border border-input bg-background p-3">
+                {samples.map((s, i) => (
+                    <figure key={i} className="flex flex-col items-center gap-1">
+                        <img
+                            src={s.image}
+                            alt={s.label}
+                            width={72}
+                            height={72}
+                            className="rounded border border-border"
+                            style={{ imageRendering: "pixelated" }}
+                        />
+                        <figcaption
+                            className={`text-[10px] font-medium ${
+                                s.label === "NORMAL"
+                                    ? "text-emerald-600"
+                                    : s.label === "VIRUS"
+                                        ? "text-amber-600"
+                                        : "text-rose-600"
+                            }`}
+                        >
+                            {s.label}
+                        </figcaption>
+                    </figure>
+                ))}
             </div>
         </div>
     );

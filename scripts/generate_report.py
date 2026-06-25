@@ -1,16 +1,8 @@
-"""Genere ``docs/REPORT.html`` a partir des notebooks executes.
+"""Generate ``docs/REPORT.html`` as a self-contained technical report.
 
-Strategie : on assemble un notebook maitre ``notebooks/REPORT.ipynb`` qui
-inclut les figures et tableaux des autres notebooks via leur sortie sauvegardee
-dans ``notebooks/outputs/``. Puis on convertit en HTML via nbconvert.
-
-Usage :
-    python scripts/generate_report.py [--output docs/REPORT.html]
-
-Prerequis :
-- Tous les notebooks pertinents (01, 02, 05, 06, 08, 09) executes au moins
-  une fois sur le dataset reel
-- ``jupyter`` et ``nbconvert`` installes (deja dans apps/api/requirements.txt)
+The script builds a master notebook at ``notebooks/REPORT.ipynb`` and converts
+it with nbconvert. The generated notebook tells the project story and embeds
+figures produced by the executed notebooks when they are present.
 """
 from __future__ import annotations
 
@@ -19,185 +11,150 @@ import subprocess
 import sys
 from pathlib import Path
 
+import nbformat as nbf
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _build_master_notebook(output_path: Path) -> Path:
-    """Genere notebooks/REPORT.ipynb qui agrege les autres notebooks.
+    nb = nbf.v4.new_notebook()
+    cells: list = []
 
-    On utilise la directive ``%run`` non — on inclut les figures via Markdown
-    avec des chemins relatifs vers ``notebooks/outputs/``.
-    """
-    import json
+    def md(content: str) -> None:
+        cells.append(nbf.v4.new_markdown_cell(content))
 
-    cells = []
+    def code(content: str) -> None:
+        cells.append(nbf.v4.new_code_cell(content))
 
-    def md(content: str) -> dict:
-        return {
-            "cell_type": "markdown", "id": str(hash(content) & 0xFFFFFFFF),
-            "metadata": {}, "source": content,
-        }
+    code(
+        "from pathlib import Path\n"
+        "from IPython.display import Image, Markdown, display\n\n"
+        "def show(rel, caption=''):\n"
+        "    p = Path(rel)\n"
+        "    if p.exists():\n"
+        "        display(Image(filename=str(p)))\n"
+        "        if caption:\n"
+        "            display(Markdown(f'*{caption}*'))\n"
+        "    else:\n"
+        "        display(Markdown(f'> _(figure absente : `{rel}` - executer le notebook source)_'))"
+    )
 
-    # ============ Resume executif ============
-    cells.append(md(
+    md(
         "# Detection automatique de pneumonie sur radiographies thoraciques\n\n"
-        "**Projet T-DEV-810 Zoidberg 2.0** — comparaison from-scratch de plusieurs algorithmes\n\n"
+        "**Projet T-DEV-810 Zoidberg 2.0** - comparaison from-scratch de plusieurs algorithmes.\n\n"
         "## Resume executif\n\n"
-        "**Question** : un classifieur peut-il distinguer une radiographie pulmonaire\n"
-        "saine d'une radiographie avec pneumonie ?\n\n"
-        "**Approches comparees** :\n"
-        "1. Regression logistique (LR) — baseline lineaire\n"
-        "2. MLP — reseau dense a 1 couche cachee, sigmoid ou ReLU\n"
-        "3. CNN — reseau convolutif from-scratch\n"
-        "4. CNN multi-class flat (NORMAL / VIRUS / BACTERIA)\n"
-        "5. Cascade hierarchique (binaire puis sous-type)\n\n"
-        "**Resultat principal** : *(a remplir avec les chiffres reels)*. Le CNN\n"
-        "domine generalement sur les images, mais l'augmentation et le balancing\n"
-        "sont indispensables pour traiter le desequilibre des classes.\n\n"
-        "**Recommandation** : *(a completer)*"
-    ))
+        "**Question** : un classifieur peut-il distinguer une radiographie pulmonaire saine "
+        "d'une radiographie avec pneumonie, puis separer pneumonie virale et bacterienne ?\n\n"
+        "**Approches comparees** : regression logistique, MLP, CNN, CNN 3 classes, "
+        "cascade hierarchique, et SOM exploratoire.\n\n"
+        "**Decision metrique** : choisir le modele avec un fort recall PNEUMONIA, "
+        "puis verifier macro F1, ROC-AUC, Average Precision et matrice de confusion. "
+        "Le raisonnement complet est dans `docs/METRICS.md`.\n\n"
+        "**Reproductibilite** : chaque resultat final doit pointer vers une ligne "
+        "`experiments/runs.csv`, un checkpoint et les hyperparametres listes dans "
+        "`docs/REPRODUCIBILITY.md`."
+    )
 
-    # ============ Probleme medical ============
-    cells.append(md(
-        "## 1. Le probleme medical\n\n"
-        "La pneumonie est une infection pulmonaire courante. Le diagnostic\n"
-        "repose en grande partie sur la lecture de radiographies thoraciques\n"
-        "par un radiologue. L'enjeu d'un classifieur automatique :\n\n"
-        "- **Pre-screening** dans les zones a faible densite medicale\n"
-        "- **Hierarchisation** des cas a relire en priorite\n"
-        "- **Garde-fou** : un faux negatif (rate d'une vraie pneumonie) coute\n"
-        "  beaucoup plus cher qu'un faux positif. La metrique **recall PNEUMONIA**\n"
-        "  prime donc sur l'accuracy."
-    ))
+    md(
+        "## 1. Probleme medical\n\n"
+        "La pneumonie se diagnostique en grande partie sur radiographie thoracique. "
+        "Un faux negatif est plus couteux qu'un faux positif : le rappel de la classe "
+        "PNEUMONIA est donc prioritaire sur l'accuracy seule."
+    )
 
-    # ============ Dataset ============
-    cells.append(md(
-        "## 2. Le dataset\n\n"
-        "**Source** : Kaggle Chest X-Ray Pneumonia (Kermany et al., 2018) — CC BY 4.0.\n\n"
-        "**Volume** :\n\n"
+    md(
+        "## 2. Dataset et preprocessing\n\n"
+        "**Source** : Kaggle Chest X-Ray Pneumonia (Kermany 2018, CC BY 4.0).\n\n"
         "| Split | NORMAL | PNEUMONIA | Total |\n"
-        "|---|---|---|---|\n"
+        "|---|---:|---:|---:|\n"
         "| train | 1 341 | 3 875 | 5 216 |\n"
-        "| test  | 234   | 390   | 624   |\n"
-        "| val   | 8     | 8     | 16    |\n\n"
-        "**Desequilibre marque** : 74 % PNEUMONIA dans le train -> majority\n"
-        "baseline d'accuracy = 74 %. L'accuracy seule ne suffit pas.\n\n"
-        "**Sous-types** : `*_virus_*.jpeg` et `*_bacteria_*.jpeg` permettent un\n"
-        "classifieur a 3 classes ou hierarchique.\n\n"
-        "Voir notebook 01 (EDA) pour les histogrammes de resolution, distribution\n"
-        "d'intensite, et detection de fichiers corrompus."
-    ))
+        "| test | 234 | 390 | 624 |\n"
+        "| val | 8 | 8 | 16 |\n\n"
+        "Le `val/` officiel est trop petit. La validation principale est donc un "
+        "split stratifie depuis `train/`, et le test officiel reste reserve au "
+        "score final. Details : `docs/DATASET.md`."
+    )
+    code("show('outputs/01_eda_pneumonia/inventory_bar.png', 'Nombre d images par classe et split')")
+    code("show('outputs/01_eda_pneumonia/resolution_histograms.png', 'Distribution des resolutions sources')")
+    code("show('outputs/01_eda_pneumonia/intensity_histogram.png', 'Distribution d intensite NORMAL vs PNEUMONIA')")
 
-    # ============ Methodologie ============
-    cells.append(md(
+    md(
         "## 3. Methodologie\n\n"
-        "**Preprocessing** : niveaux de gris, resize 64x64, normalisation /255.\n\n"
-        "**Augmentation** (notebook 02) : rotation +/-10°, translation +/-5px,\n"
-        "brightness, contraste, blur leger. **Pas de miroir** (asymetrie cardiaque).\n\n"
-        "**Balancing** (`src/dataset/balancing.py`) : oversample sur le train\n"
-        "uniquement (val/test laisses intacts pour rester representatifs).\n\n"
-        "**Validation** : K-Fold stratifiee 5 folds (`src/cross_validation.py`).\n\n"
-        "**Metriques** (`src/metrics.py`, from-scratch) : accuracy, confusion matrix,\n"
-        "precision/recall/F1 par classe + macro/weighted, ROC-AUC, Average Precision.\n"
-        "Comparees vs sklearn pour validation."
-    ))
+        "- Preprocessing : niveaux de gris, resize avec conservation du ratio, padding, normalisation /255.\n"
+        "- Augmentation : rotation, translation, zoom, luminosite, contraste, blur, bruit. Pas de miroir.\n"
+        "- Balancing : oversample, undersample ou class weights sur train seulement.\n"
+        "- Validation : train/validation/test + K-fold stratifie.\n"
+        "- Metrics : recall, precision, F1, ROC-AUC, Average Precision, confusion matrix."
+    )
+    code("show('outputs/02_data_augmentation/augmentations_isolated.png', 'Augmentations isolees')")
+    code("show('outputs/02_data_augmentation/pipeline_16_variations.png', 'Variations du pipeline complet')")
 
-    # ============ Algorithmes ============
-    cells.append(md(
-        "## 4. Algorithmes implementes\n\n"
-        "Tous from-scratch, sans framework de deep learning.\n\n"
-        "### 4.1 Regression Logistique\n"
-        "Un seul neurone sigmoid : `y = σ(w·x + b)`. Backprop = `(y_pred - y_true)·x`.\n"
-        "Voir notebook 03.\n\n"
-        "### 4.2 MLP\n"
-        "1 couche cachee, sigmoid OU ReLU configurable. Backprop par chain rule.\n"
-        "Voir notebook 04.\n\n"
-        "### 4.3 CNN\n"
-        "5 couches : Conv -> ReLU -> MaxPool x3, puis FC. Backend Python pur ou\n"
-        "Numba/CUDA. Voir notebook 05.\n\n"
-        "### 4.4 CNN 3-classes flat\n"
-        "Meme archi mais output_size=3 et label_mode=\"trinary\". Voir notebook 06.\n\n"
-        "### 4.5 Cascade hierarchique\n"
-        "Etage 1 : NORMAL vs PNEUMONIA. Etage 2 : VIRUS vs BACTERIA conditionnel.\n"
-        "Voir notebook 06."
-    ))
+    md(
+        "## 4. Algorithmes\n\n"
+        "- Regression logistique : baseline lineaire.\n"
+        "- MLP : reseau dense a une couche cachee, sigmoid ou ReLU.\n"
+        "- CNN : couches convolution/ReLU/pooling, backend Python, numpy ou numba.\n"
+        "- CNN 3 classes : NORMAL / VIRUS / BACTERIA.\n"
+        "- Cascade hierarchique : NORMAL vs PNEUMONIA puis VIRUS vs BACTERIA.\n"
+        "- SOM : carte de Kohonen pour visualiser la structure des images."
+    )
 
-    # ============ Resultats ============
-    cells.append(md(
-        "## 5. Resultats\n\n"
-        "Tableau consolide produit par `scripts/compare_algos.py` puis lu par\n"
-        "le notebook 08. *(A inserer ici a la main si la generation auto echoue.)*\n\n"
-        "Voir le notebook 08 pour les barres groupees mean+/-std, et le notebook 07\n"
-        "pour les boxplots de stabilite entre folds."
-    ))
+    md(
+        "## 5. Resultats attendus\n\n"
+        "Le tableau final doit etre produit depuis `report/cv_results.json` et "
+        "`experiments/runs.csv`. Il doit comparer le split simple train/test avec "
+        "la validation croisee, puis justifier le modele retenu avant une seule "
+        "evaluation sur le test officiel."
+    )
+    code("show('outputs/08_final_comparison/final_metrics_table.png', 'Tableau comparatif final')")
+    code("show('outputs/07_cross_validation/cv_boxplots.png', 'Stabilite des folds')")
 
-    # ============ Limites ============
-    cells.append(md(
-        "## 6. Limites\n\n"
-        "1. **Taille modeste** du dataset (~5 800 images)\n"
-        "2. **Population pediatrique** uniquement\n"
-        "3. **Source unique** (un hopital, biais d'equipement probable)\n"
-        "4. **Resolution 64x64** -- choix dicte par le cout de calcul des modeles\n"
-        "   non-conv (LR, MLP). Le CNN beneficierait probablement de 128x128+\n"
-        "5. **Pas de transfer learning** -- contrainte du projet (from-scratch)\n"
-        "6. Voir notebook 09 pour l'analyse des erreurs du meilleur modele"
-    ))
+    md(
+        "## 6. Analyse d'erreurs\n\n"
+        "Le notebook 09 doit montrer des faux negatifs et faux positifs, puis "
+        "discuter les biais possibles : resolution, artefacts, population pediatrique, "
+        "source unique et sous-typage virus/bacterie."
+    )
+    code("show('outputs/09_failure_analysis/false_negatives.png', 'Faux negatifs')")
+    code("show('outputs/09_failure_analysis/false_positives.png', 'Faux positifs')")
 
-    # ============ Conclusions et perspectives ============
-    cells.append(md(
-        "## 7. Conclusions et perspectives\n\n"
-        "**Ce qui marche** :\n"
-        "- Pipeline complet from-scratch : loader, augmentation, balancing,\n"
-        "  metriques, cross-validation\n"
-        "- 4 approches entrainables et comparables sur les memes folds\n"
-        "- Format de sauvegarde unifie (`src/persistence.py`)\n"
-        "- Dashboard FastAPI/React pour piloter les entrainements en live\n\n"
-        "**Ce qui resterait a faire** :\n"
-        "- Numba/CUDA stable (depend de Python 3.12, pas 3.13)\n"
-        "- Plus de runs avec hyperparameter scan systematique\n"
-        "- Detection automatique du thorax pour cropper avant resize\n"
-        "- Validation sur un dataset adulte externe (generalisation)\n\n"
-        "**Pistes futures** :\n"
-        "- Transfer learning (au prix de la contrainte from-scratch)\n"
-        "- Ensembling (vote majoritaire entre LR / MLP / CNN)\n"
-        "- Attention maps pour interpretabilite clinique"
-    ))
+    md(
+        "## 7. Limites et perspectives\n\n"
+        "- Dataset modeste, pediatrique et monocentrique.\n"
+        "- La resolution d'entree est un compromis cout/detail.\n"
+        "- Le CNN from-scratch est couteux ; numpy/numba aident mais ne remplacent pas "
+        "une architecture optimisee.\n"
+        "- Validation externe et ensembling seraient les prochaines etapes."
+    )
 
-    # ============ Annexes ============
-    cells.append(md(
+    md(
         "## 8. Annexes\n\n"
-        "- **Reproduction** : `docs/INSTALL.md` decrit le setup pas-a-pas.\n"
-        "  Tous les scripts d'entrainement acceptent `--seed` (defaut 42).\n"
-        "- **Code source** : `src/` (modules reutilisables) + `scripts/` (CLIs)\n"
-        "- **Tests** : `pytest tests/` -- 60+ tests, dont comparaison vs sklearn\n"
-        "- **Tracking** : `experiments/runs.csv` (ajout automatique a chaque run)\n"
-        "- **Notebooks pedagogiques** : 01 a 09 dans `notebooks/`"
-    ))
+        "- Installation : `docs/INSTALL.md`.\n"
+        "- Metrics : `docs/METRICS.md`.\n"
+        "- Reproductibilite : `docs/REPRODUCIBILITY.md`.\n"
+        "- Tracking : `experiments/runs.csv`.\n"
+        "- Notebooks : `notebooks/`.\n"
+        "- Tests logiciels : `python -m pytest tests/` si les dependances de dev sont installees."
+    )
 
-    notebook = {
-        "cells": cells,
-        "metadata": {
-            "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
-            "language_info": {"name": "python", "version": "3.10"},
-        },
-        "nbformat": 4,
-        "nbformat_minor": 5,
+    nb["cells"] = cells
+    nb["metadata"]["kernelspec"] = {
+        "display_name": "Python 3",
+        "language": "python",
+        "name": "python3",
     }
+    nb["metadata"]["language_info"] = {"name": "python", "version": "3"}
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8") as f:
-        json.dump(notebook, f, indent=1)
+    nbf.write(nb, str(output_path))
     return output_path
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=str, default="docs/REPORT.html")
-    parser.add_argument("--master-notebook", type=str, default="notebooks/REPORT.ipynb",
-                        help="Chemin du notebook maitre genere.")
-    parser.add_argument("--no-execute", action="store_true",
-                        help="Ne pas re-executer le notebook avant la conversion.")
+    parser.add_argument("--output", default="docs/REPORT.html")
+    parser.add_argument("--master-notebook", default="notebooks/REPORT.ipynb")
+    parser.add_argument("--no-execute", action="store_true")
     args = parser.parse_args(argv)
 
     master_path = _REPO_ROOT / args.master_notebook
@@ -211,7 +168,7 @@ def main(argv: list[str] | None = None) -> None:
         sys.executable, "-m", "jupyter", "nbconvert",
         "--to", "html",
         "--template", "lab",
-        "--output", str(output_html.name),
+        "--output", output_html.name,
         "--output-dir", str(output_html.parent),
         str(master_path),
     ]
