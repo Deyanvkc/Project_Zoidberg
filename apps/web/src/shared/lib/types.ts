@@ -94,3 +94,73 @@ export interface NetworkInfo {
     backend: string;
     layers: NetworkLayerInfo[];
 }
+
+export type JobKind =
+    | "train_baseline"
+    | "train_mlp"
+    | "train_cnn"
+    | "train_som"
+    | "run_cross_validation"
+    | "run_simple_split_comparison"
+    | "run_final_evaluation"
+    | "generate_report"
+    | "refresh_project_status";
+
+export type JobPreset = "demo" | "rapide" | "complet";
+export type JobStatus = "idle" | "running" | "completed" | "stopped" | "error";
+
+export interface JobArtifact {
+    label: string;
+    path: string;
+    exists: boolean;
+}
+
+export interface JobState {
+    status: JobStatus;
+    kind: JobKind | null;
+    preset: JobPreset | null;
+    progress_pct: number;
+    started_at: string | null;
+    updated_at: string;
+    logs: string[];
+    artifacts: JobArtifact[];
+    metrics_summary: Record<string, unknown>;
+    error: string | null;
+}
+
+export interface JobControlResponse {
+    ok: boolean;
+    detail: string;
+    state: JobState;
+}
+
+export interface JobEvent {
+    id: number;
+    type: string;
+    timestamp: string;
+    message: string;
+    data: Record<string, unknown>;
+    state: JobState;
+}
+
+export interface ProjectStatus {
+    created_at: string | null;
+    summary: { ok: number; total: number; percent: number };
+    items: Array<{ label: string; path: string; status: "ok" | "missing" | string }>;
+    augmentation_policy: {
+        applique_sur?: string;
+        jamais_sur?: string[];
+        autorisees?: string[];
+        interdites?: string[];
+        sens_dataset?: string;
+    };
+    missing?: boolean;
+}
+
+export interface ProjectResults {
+    runs: Array<Record<string, string>>;
+    cv_results: Record<string, unknown> | null;
+    simple_split_results: Record<string, unknown> | null;
+    final_evaluation: Record<string, unknown> | null;
+    project_status: ProjectStatus | null;
+}

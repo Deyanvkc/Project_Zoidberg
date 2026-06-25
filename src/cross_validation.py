@@ -43,6 +43,7 @@ _AGGREGATED_METRICS = (
     "weighted_precision",
     "weighted_recall",
     "weighted_f1",
+    "recall_pneumonia",
     "roc_auc",
     "average_precision",
     "duration_sec",
@@ -58,6 +59,7 @@ def _flatten_report(report: dict) -> dict[str, float]:
     """
     macro = report.get("macro_avg", {})
     weighted = report.get("weighted_avg", {})
+    per_class = report.get("per_class", {})
     auc = report.get("roc_auc")
     ap = report.get("average_precision")
     return {
@@ -68,6 +70,7 @@ def _flatten_report(report: dict) -> dict[str, float]:
         "weighted_precision": float(weighted.get("precision", 0.0)),
         "weighted_recall": float(weighted.get("recall", 0.0)),
         "weighted_f1": float(weighted.get("f1", 0.0)),
+        "recall_pneumonia": float(per_class.get(1, {}).get("recall", 0.0)),
         "roc_auc": float(auc) if auc is not None else float("nan"),
         "average_precision": float(ap) if ap is not None else float("nan"),
     }

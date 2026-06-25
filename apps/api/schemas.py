@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -173,3 +173,59 @@ class EventEnvelope(BaseModel):
     message: str
     data: dict
     state: TrainState
+
+
+JobKind = Literal[
+    "train_baseline",
+    "train_mlp",
+    "train_cnn",
+    "train_som",
+    "run_cross_validation",
+    "run_simple_split_comparison",
+    "run_final_evaluation",
+    "generate_report",
+    "refresh_project_status",
+]
+JobPreset = Literal["demo", "rapide", "complet"]
+JobStatus = Literal["idle", "running", "completed", "stopped", "error"]
+
+
+class JobStartRequest(BaseModel):
+    kind: JobKind
+    preset: JobPreset = "demo"
+    settings: dict[str, Any] = Field(default_factory=dict)
+    output_path: str | None = None
+
+
+class JobArtifact(BaseModel):
+    label: str
+    path: str
+    exists: bool
+
+
+class JobState(BaseModel):
+    status: JobStatus
+    kind: JobKind | None = None
+    preset: JobPreset | None = None
+    progress_pct: int = 0
+    started_at: datetime | None = None
+    updated_at: datetime
+    logs: list[str] = Field(default_factory=list)
+    artifacts: list[JobArtifact] = Field(default_factory=list)
+    metrics_summary: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+
+
+class JobControlResponse(BaseModel):
+    ok: bool
+    detail: str
+    state: JobState
+
+
+class JobEventEnvelope(BaseModel):
+    id: int
+    type: str
+    timestamp: datetime
+    message: str
+    data: dict[str, Any]
+    state: JobState
