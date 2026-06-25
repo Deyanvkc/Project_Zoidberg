@@ -62,7 +62,7 @@ export function ResultsPage() {
 
             <div className="grid gap-6 xl:grid-cols-3">
                 <MetricCard title="Validation croisée" value={cvApproaches ? `${Object.keys(cvApproaches).length} approches` : "Aucun artefact"} hint="Fichier attendu : report/cv_results.json" />
-                <MetricCard title="Comparaison train/test" value={simple ? `${simple.length} approches` : "Aucun artefact"} hint="Fichier attendu : report/simple_split_results.json" />
+                <MetricCard title="Comparaison entraînement/test" value={simple ? `${simple.length} approches` : "Aucun artefact"} hint="Fichier attendu : report/simple_split_results.json" />
                 <MetricCard title="Évaluation finale" value={formatPercent(final?.accuracy)} hint="Score sur le test officiel du checkpoint sélectionné" />
             </div>
 
@@ -99,18 +99,18 @@ function ComparisonTable({ rows }: { rows: Array<Record<string, unknown>> }) {
                     <FileBarChart className="h-4 w-4" />
                     Comparaison simple
                 </CardTitle>
-                <CardDescription>LR, MLP et CNN sur un protocole train/test reproductible.</CardDescription>
+                <CardDescription>Régression logistique, MLP et CNN sur un protocole entraînement/test reproductible.</CardDescription>
             </CardHeader>
             <CardContent>
                 {rows.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Aucune comparaison disponible. Lance “Comparer train/test”.</p>
+                    <p className="text-sm text-muted-foreground">Aucune comparaison disponible. Lance “Comparer entraînement/test”.</p>
                 ) : (
                     <ResultTable
                         rows={rows}
                         columns={[
                             ["approche", "Approche"],
-                            ["accuracy", "Accuracy"],
-                            ["recall_pneumonia", "Recall pneumonie"],
+                            ["accuracy", "Exactitude"],
+                            ["recall_pneumonia", "Rappel pneumonie"],
                             ["f1_macro", "F1 macro"],
                             ["roc_auc", "ROC-AUC"],
                         ]}
@@ -143,10 +143,10 @@ function CvTable({ approaches }: { approaches: Record<string, { aggregated?: Rec
                         rows={rows}
                         columns={[
                             ["approche", "Approche"],
-                            ["accuracy", "Accuracy"],
+                            ["accuracy", "Exactitude"],
                             ["f1_macro", "F1 macro"],
                             ["roc_auc", "ROC-AUC"],
-                            ["average_precision", "Average Precision"],
+                            ["average_precision", "Précision moyenne"],
                         ]}
                     />
                 )}
@@ -173,17 +173,17 @@ function FinalEvaluation({ final }: { final?: Record<string, unknown> }) {
                     <>
                         <div className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
                             <p><strong>Modèle :</strong> {String(final.model_path ?? "-")}</p>
-                            <p><strong>Accuracy :</strong> {formatPercent(final.accuracy)}</p>
+                            <p><strong>Exactitude :</strong> {formatPercent(final.accuracy)}</p>
                             <p><strong>ROC-AUC :</strong> {formatNumber(final.roc_auc)}</p>
-                            <p><strong>Average Precision :</strong> {formatNumber(final.average_precision)}</p>
+                            <p><strong>Précision moyenne :</strong> {formatNumber(final.average_precision)}</p>
                         </div>
                         {rows.length > 0 ? (
                             <ResultTable
                                 rows={rows}
                                 columns={[
                                     ["classe", "Classe"],
-                                    ["precision", "Precision"],
-                                    ["recall", "Recall"],
+                                    ["precision", "Précision"],
+                                    ["recall", "Rappel"],
                                     ["f1", "F1"],
                                     ["support", "Support"],
                                 ]}
@@ -200,12 +200,12 @@ function RunHistory({ rows }: { rows: Array<Record<string, string>> }) {
     return (
         <Card>
             <CardHeader>
-                <CardTitle>Historique des runs</CardTitle>
+                <CardTitle>Historique des exécutions</CardTitle>
                 <CardDescription>Dernières lignes de experiments/runs.csv.</CardDescription>
             </CardHeader>
             <CardContent>
                 {rows.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Aucun run enregistré.</p>
+                    <p className="text-sm text-muted-foreground">Aucune exécution enregistrée.</p>
                 ) : (
                     <div className="overflow-auto rounded-md border border-border">
                         <table className="w-full min-w-[900px] text-left text-sm">
@@ -213,8 +213,8 @@ function RunHistory({ rows }: { rows: Array<Record<string, string>> }) {
                                 <tr>
                                     <th className="px-3 py-2">Date</th>
                                     <th className="px-3 py-2">Algo</th>
-                                    <th className="px-3 py-2">Accuracy</th>
-                                    <th className="px-3 py-2">Recall pneumonie</th>
+                                    <th className="px-3 py-2">Exactitude</th>
+                                    <th className="px-3 py-2">Rappel pneumonie</th>
                                     <th className="px-3 py-2">F1 macro</th>
                                     <th className="px-3 py-2">Checkpoint</th>
                                 </tr>

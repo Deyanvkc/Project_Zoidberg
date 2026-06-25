@@ -116,9 +116,9 @@ function StepChart({ steps, accuracies, epochIndex, isLive }: { steps: number[];
     const accPoints = buildPolyline(accuracies, 0, 1, accuracies.length);
     const yTicks = buildYTicks(minV, maxV);
 
-    const label = isLive ? "Current epoch (live)" : `Epoch ${epochIndex + 1}`;
+    const label = isLive ? "époque en cours" : `époque ${epochIndex + 1}`;
 
-    if (count === 0) return <EmptyState label={`No step data for ${label} yet.`} />;
+    if (count === 0) return <EmptyState label={`Aucune donnée d'étape pour ${label}.`} />;
 
     return (
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto min-w-[620px] w-full" role="img">
@@ -171,9 +171,9 @@ function SpeedChart({ speeds, epochIndex, isLive }: { speeds: number[]; epochInd
 
     const points = buildPolyline(speeds, minV, maxV, count);
     const yTicks = buildYTicks(minV, maxV);
-    const label = isLive ? "Current epoch (live)" : `Epoch ${epochIndex + 1}`;
+    const label = isLive ? "époque en cours" : `époque ${epochIndex + 1}`;
 
-    if (count === 0) return <EmptyState label={`No speed data for ${label} yet.`} />;
+    if (count === 0) return <EmptyState label={`Aucune donnée de vitesse pour ${label}.`} />;
 
     return (
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto min-w-[620px] w-full" role="img">
@@ -203,7 +203,7 @@ function SpeedChart({ speeds, epochIndex, isLive }: { speeds: number[]; epochInd
 function EmptyState({ label }: { label?: string }) {
     return (
         <p className="text-xs text-muted-foreground py-4">
-            {label ?? "Aucune progression pour le moment. Lance un entraînement pour afficher la loss et l'accuracy."}
+            {label ?? "Aucune progression pour le moment. Lance un entraînement pour afficher la perte et l'exactitude."}
         </p>
     );
 }
@@ -328,15 +328,15 @@ export function TrainingCurvesChart({
     // Epoch selector used for both Steps and Speed tabs
     const EpochSelector = ({ liveData }: { liveData: boolean }) => (
         <label className="ml-auto flex items-center gap-1.5 text-muted-foreground">
-            Epoch
+            Époque
             <select
                 value={epochSelectorValue}
                 onChange={(e) => setEpochIndex(e.target.value === "live" ? -1 : Number(e.target.value) - 1)}
                 className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"
             >
-                {liveData && <option value="live">Live ●</option>}
+                {liveData && <option value="live">En direct</option>}
                 {(tab === "speed" ? stepSpeeds : stepLosses).map((_, i) => (
-                    <option key={i} value={String(i + 1)}>Epoch {i + 1}</option>
+                    <option key={i} value={String(i + 1)}>Époque {i + 1}</option>
                 ))}
                 {!liveData && (tab === "speed" ? speedEpochCount : completedCount) === 0 && <option value="live" disabled>Aucune donnée</option>}
             </select>
@@ -387,14 +387,14 @@ export function TrainingCurvesChart({
             <div className="flex flex-wrap items-center gap-3 text-xs">
                 {tab === "epochs" && (
                     <>
-                        <LegendDot color="#0ea5e9" label="Loss moyenne" />
-                        <LegendDot color="#f59e0b" label="Accuracy test" />
+                        <LegendDot color="#0ea5e9" label="Perte moyenne" />
+                        <LegendDot color="#f59e0b" label="Exactitude test" />
                     </>
                 )}
                 {tab === "steps" && (
                     <>
-                        <LegendDot color="#a855f7" label="Loss étape" />
-                        <LegendDot color="#f59e0b" label="Accuracy sonde" />
+                        <LegendDot color="#a855f7" label="Perte étape" />
+                        <LegendDot color="#f59e0b" label="Exactitude sonde" />
                         <EpochSelector liveData={hasLive} />
                         <StepIntervalControl />
                     </>

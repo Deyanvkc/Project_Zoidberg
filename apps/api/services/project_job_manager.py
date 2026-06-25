@@ -57,6 +57,7 @@ class ProjectJobManager:
             "updated_at": self._serialize_dt(self._now()),
             "logs": [],
             "artifacts": [],
+            "steps": [],
             "metrics_summary": {},
             "error": None,
         }
@@ -65,6 +66,7 @@ class ProjectJobManager:
         state = dict(self._state)
         state["logs"] = list(self._state.get("logs", []))[-250:]
         state["artifacts"] = list(self._state.get("artifacts", []))
+        state["steps"] = list(self._state.get("steps", []))
         state["metrics_summary"] = dict(self._state.get("metrics_summary", {}))
         return state
 
@@ -124,6 +126,7 @@ class ProjectJobManager:
                 "updated_at": self._serialize_dt(self._now()),
                 "logs": [],
                 "artifacts": [],
+                "steps": self._steps_for_kind(payload["kind"]),
                 "metrics_summary": {},
                 "error": None,
             }
@@ -145,6 +148,7 @@ class ProjectJobManager:
             if self._process is not None and self._process.poll() is None:
                 self._process.terminate()
             self._state["status"] = "stopped"
+            self._mark_running_step_stopped_locked("Arrêt demandé par l'utilisateur.")
             self._state["updated_at"] = self._serialize_dt(self._now())
         self._emit("state", message="Arrêt demandé.")
         return self.get_state()
@@ -156,7 +160,9 @@ class ProjectJobManager:
             settings = dict(payload.get("settings") or {})
             output_path = payload.get("output_path")
             self._log(f"Démarrage du job : {self._job_label(kind)} ({preset}).")
+            self._set_step("initialisation", "running", "Lecture des paramètres et préparation du job.")
             REPORT_DIR.mkdir(parents=True, exist_ok=True)
+            self._set_step("initialisation", "completed", "Paramètres du job validés.")
 
             if kind == "refresh_project_status":
                 result = self._refresh_project_status()
@@ -186,11 +192,13 @@ class ProjectJobManager:
                 self._state["updated_at"] = self._serialize_dt(self._now())
                 self._state["artifacts"] = result.get("artifacts", [])
                 self._state["metrics_summary"] = result.get("metrics_summary", {})
+                self._complete_open_steps_locked()
             self._emit("state", message="Job terminé.")
         except Exception as exc:
             with self._lock:
                 if self._state["status"] != "stopped":
                     self._state["status"] = "error"
+                self._mark_open_step_error_locked(str(exc))
                 self._state["error"] = f"Erreur : {exc}"
                 self._state["updated_at"] = self._serialize_dt(self._now())
             self._emit("error", message=f"Erreur : {exc}")
@@ -212,6 +220,131 @@ class ProjectJobManager:
             "refresh_project_status": "vérification des critères",
         }
         return labels.get(kind, kind)
+
+    def _steps_for_kind(self, kind: str) -> list[dict[str, Any]]:
+        if kind == "generate_report":
+            labels = [
+                ("initialisation", "Initialisation"),
+                ("preparation", "Lecture des artefacts"),
+                ("execution", "Conversion notebook/HTML"),
+                ("artifacts", "Écriture du rapport"),
+            ]
+        elif kind == "refresh_project_status":
+            labels = [
+                ("initialisation", "Initialisation"),
+                ("preparation", "Lecture des critères"),
+                ("execution", "Vérification des artefacts"),
+                ("artifacts", "Écriture de la checklist"),
+            ]
+        elif kind == "run_cross_validation":
+            labels = [
+                ("initialisation", "Initialisation"),
+                ("preparation", "Préparation des images et folds"),
+                ("execution", "Entraînement des folds"),
+                ("evaluation", "Agrégation des métriques"),
+                ("artifacts", "Écriture des résultats"),
+            ]
+        elif kind == "run_simple_split_comparison":
+            labels = [
+                ("initialisation", "Initialisation"),
+                ("preparation", "Préparation du dataset"),
+                ("execution", "Entraînement LR, MLP et CNN"),
+                ("evaluation", "Comparaison des métriques"),
+                ("artifacts", "Écriture des artefacts"),
+            ]
+        elif kind == "run_final_evaluation":
+            labels = [
+                ("initialisation", "Initialisation"),
+                ("preparation", "Chargement du checkpoint et du test"),
+                ("evaluation", "Évaluation sur le test officiel"),
+                ("artifacts", "Écriture de l'évaluation finale"),
+            ]
+        else:
+            labels = [
+                ("initialisation", "Initialisation"),
+                ("preparation", "Préparation des images"),
+                ("execution", "Entraînement du modèle"),
+                ("evaluation", "Évaluation des métriques"),
+                ("artifacts", "Sauvegarde du checkpoint"),
+            ]
+        return [
+            {"id": step_id, "label": label, "status": "pending", "detail": None, "progress_pct": 0}
+            for step_id, label in labels
+        ]
+
+    def _set_step(
+        self,
+        step_id: str,
+        status: str,
+        detail: str | None = None,
+        progress_pct: int | None = None,
+    ) -> None:
+        with self._lock:
+            for step in self._state.get("steps", []):
+                if step["id"] == step_id:
+                    previous_status = step.get("status")
+                    step["status"] = status
+                    step["detail"] = detail
+                    if progress_pct is not None:
+                        step["progress_pct"] = max(0, min(100, int(progress_pct)))
+                    elif status == "completed":
+                        step["progress_pct"] = 100
+                    elif status == "pending":
+                        step["progress_pct"] = 0
+                    elif status == "running" and previous_status != "running":
+                        step["progress_pct"] = 0
+                    break
+            self._state["updated_at"] = self._serialize_dt(self._now())
+        self._emit("state", message=detail or "Étape mise à jour.")
+
+    def _complete_open_steps_locked(self) -> None:
+        for step in self._state.get("steps", []):
+            if step["status"] in {"pending", "running"}:
+                step["status"] = "completed"
+                step["progress_pct"] = 100
+
+    def _mark_open_step_error_locked(self, detail: str) -> None:
+        for step in self._state.get("steps", []):
+            if step["status"] == "running":
+                step["status"] = "error"
+                step["detail"] = detail
+                return
+        for step in self._state.get("steps", []):
+            if step["status"] == "pending":
+                step["status"] = "error"
+                step["detail"] = detail
+                return
+
+    def _mark_running_step_stopped_locked(self, detail: str) -> None:
+        for step in self._state.get("steps", []):
+            if step["status"] == "running":
+                step["status"] = "stopped"
+                step["detail"] = detail
+
+    def _set_running_step_progress(self, progress_pct: int, detail: str | None = None) -> None:
+        with self._lock:
+            for step in self._state.get("steps", []):
+                if step["status"] == "running":
+                    step["progress_pct"] = max(0, min(99, int(progress_pct)))
+                    if detail:
+                        step["detail"] = detail
+                    self._state["updated_at"] = self._serialize_dt(self._now())
+                    break
+
+    def _update_steps_from_log(self, line: str) -> None:
+        low = line.lower()
+        if any(key in low for key in ("[load]", "décodage", "decodage", "cache", "préparation", "preparation")):
+            self._set_step("preparation", "running", line)
+        if any(key in low for key in ("[train] go", "[cv fold", "[epoch", "entrainement", "entraînement")):
+            self._set_step("preparation", "completed", "Préparation terminée.")
+            self._set_step("execution", "running", line)
+        if any(key in low for key in ("accuracy", "auc", "f1", "evaluation", "évaluation")):
+            if any(step["id"] == "evaluation" for step in self._state.get("steps", [])):
+                self._set_step("evaluation", "running", line)
+        if any(key in low for key in ("[save]", "checkpoint", "rapport genere", "resultats ecrits", "résultats", "ecrit")):
+            self._set_step("execution", "completed", "Calcul terminé.")
+            self._set_step("evaluation", "completed", "Évaluation terminée.")
+            self._set_step("artifacts", "running", line)
 
     def _preset_limits(self, preset: str) -> dict[str, int | None]:
         if preset == "complet":
@@ -241,8 +374,11 @@ class ProjectJobManager:
             clean = line.rstrip()
             if clean:
                 self._log(clean)
+                self._update_steps_from_log(clean)
             tick = min(progress_end - 1, tick + 1)
             self._set_progress(tick)
+            local_pct = int(((tick - progress_start) / max(1, progress_end - progress_start)) * 100)
+            self._set_running_step_progress(local_pct)
         code = process.wait()
         if code != 0:
             raise RuntimeError(f"La commande a échoué avec le code {code}.")
@@ -270,7 +406,13 @@ class ProjectJobManager:
         from scripts.train_baseline import train_baseline
 
         path = output_path or settings.get("output_path") or "checkpoints/baseline/baseline_lr_pipeline"
-        self._set_progress(10, "Chargement et entraînement de la régression logistique.")
+        self._set_step("preparation", "running", "Chargement, redimensionnement et normalisation des radiographies.")
+        self._set_progress(10, "Préparation des images pour la régression logistique.")
+        self._set_step(
+            "execution",
+            "running",
+            "Entraînement de la régression logistique après préparation des images.",
+        )
         report = train_baseline(
             epochs=int(settings.get("epochs", limits["epochs"])),
             learning_rate=float(settings.get("learning_rate", 0.005)),
@@ -280,6 +422,10 @@ class ProjectJobManager:
             output_path=path,
             seed=int(settings.get("seed", 42)),
         )
+        self._set_step("preparation", "completed", "Images train/test chargées et normalisées.")
+        self._set_step("execution", "completed", "Régression logistique entraînée.")
+        self._set_step("evaluation", "completed", "Métriques calculées sur le test.")
+        self._set_step("artifacts", "running", "Écriture du checkpoint et de l'historique des runs.")
         self._set_progress(90, "Régression logistique terminée.")
         return {
             "artifacts": [
@@ -296,7 +442,9 @@ class ProjectJobManager:
         hidden = int(settings.get("hidden", 16))
         activation = str(settings.get("activation", "sigmoid"))
         path = output_path or settings.get("output_path") or f"checkpoints/mlp/mlp_{hidden}_{activation}_pipeline"
-        self._set_progress(10, "Chargement et entraînement du MLP.")
+        self._set_step("preparation", "running", "Chargement, redimensionnement et normalisation des radiographies.")
+        self._set_progress(10, "Préparation des images pour le MLP.")
+        self._set_step("execution", "running", f"Entraînement du MLP activation {activation}.")
         report = train_mlp(
             hidden=hidden,
             epochs=int(settings.get("epochs", limits["epochs"])),
@@ -308,6 +456,10 @@ class ProjectJobManager:
             output_path=path,
             seed=int(settings.get("seed", 42)),
         )
+        self._set_step("preparation", "completed", "Images train/test chargées et normalisées.")
+        self._set_step("execution", "completed", "MLP entraîné.")
+        self._set_step("evaluation", "completed", "Métriques calculées sur le test.")
+        self._set_step("artifacts", "running", "Écriture du checkpoint et de l'historique des runs.")
         self._set_progress(90, "MLP terminé.")
         return {
             "artifacts": [
@@ -342,7 +494,11 @@ class ProjectJobManager:
         balance = settings.get("balance")
         if balance and balance != "none":
             cmd.extend(["--balance", str(balance)])
+        self._set_step("preparation", "running", "Préparation des radiographies et du cache image.")
+        self._set_step("execution", "running", "Entraînement CNN lancé.")
         self._run_subprocess(cmd, 10, 90)
+        self._set_step("evaluation", "completed", "Métriques CNN récupérées depuis l'historique des runs.")
+        self._set_step("artifacts", "running", "Vérification du checkpoint CNN.")
         latest = self._latest_run_rows(1)
         return {
             "artifacts": [
@@ -365,7 +521,11 @@ class ProjectJobManager:
         train_limit = settings.get("train_limit", limits["train_limit"])
         if train_limit:
             cmd.extend(["--train-limit", str(train_limit)])
+        self._set_step("preparation", "running", "Préparation des vecteurs image pour la SOM.")
+        self._set_step("execution", "running", "Entraînement de la carte auto-organisatrice.")
         self._run_subprocess(cmd, 10, 90)
+        self._set_step("evaluation", "completed", "Résumé exploratoire SOM prêt.")
+        self._set_step("artifacts", "running", "Vérification du checkpoint SOM.")
         return {
             "artifacts": [
                 self._artifact("Checkpoint SOM", f"{path}.json"),
@@ -386,7 +546,10 @@ class ProjectJobManager:
         train_limit = settings.get("train_limit", limits["train_limit"])
         if train_limit:
             cmd.extend(["--train-limit", str(train_limit)])
+        self._set_step("preparation", "running", "Préparation des folds et limites de démonstration.")
         self._run_subprocess(cmd, 5, 95)
+        self._set_step("evaluation", "completed", "Moyennes et écarts-types de validation croisée calculés.")
+        self._set_step("artifacts", "running", "Écriture du fichier de validation croisée.")
         return {
             "artifacts": [self._artifact("Résultats de validation croisée", output)],
             "metrics_summary": self._load_json_summary(output),
@@ -396,13 +559,21 @@ class ProjectJobManager:
         started_at = time.monotonic()
         output = REPORT_DIR / "simple_split_results.json"
         runs: list[dict[str, Any]] = []
+        self._set_step("preparation", "running", "Préparation du protocole commun et des limites de données.")
         self._set_progress(5, "Comparaison simple : régression logistique.")
+        self._set_step("execution", "running", "Entraînement de la régression logistique, du MLP et du CNN.")
         lr = self._train_baseline(preset, settings, "checkpoints/baseline/baseline_lr_split")
         runs.append(lr["metrics_summary"])
+        self._set_step("execution", "running", "Régression logistique terminée ; entraînement du MLP.")
+        self._set_step("evaluation", "pending", "La comparaison globale sera calculée après les trois modèles.")
+        self._set_step("artifacts", "pending", "Les artefacts globaux seront écrits après les trois modèles.")
         self._set_progress(35, "Comparaison simple : MLP sigmoid.")
         mlp_settings = {**settings, "activation": "sigmoid", "hidden": settings.get("hidden", 16)}
         mlp = self._train_mlp(preset, mlp_settings, "checkpoints/mlp/mlp_split")
         runs.append(mlp["metrics_summary"])
+        self._set_step("execution", "running", "MLP terminé ; entraînement du CNN.")
+        self._set_step("evaluation", "pending", "La comparaison globale sera calculée après les trois modèles.")
+        self._set_step("artifacts", "pending", "Les artefacts globaux seront écrits après les trois modèles.")
         self._set_progress(65, "Comparaison simple : CNN.")
         cnn_settings = {**settings, "backend": settings.get("backend", "numpy")}
         cnn = self._train_cnn(preset, cnn_settings, "checkpoints/cnn/cnn_split")
@@ -420,6 +591,8 @@ class ProjectJobManager:
             "approaches": runs,
         }
         output.parent.mkdir(parents=True, exist_ok=True)
+        self._set_step("evaluation", "completed", "Comparaison des métriques terminée.")
+        self._set_step("artifacts", "running", "Écriture de la comparaison train/test simple.")
         output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         return {
             "artifacts": [
@@ -440,7 +613,9 @@ class ProjectJobManager:
                 raise FileNotFoundError("Aucun checkpoint final n'a été trouvé dans experiments/runs.csv.")
             model_path = rows[-1]["checkpoint_path"]
 
+        self._set_step("preparation", "running", f"Chargement du checkpoint : {model_path}")
         self._set_progress(20, f"Évaluation finale du modèle : {model_path}")
+        self._set_step("evaluation", "running", "Évaluation sur le test officiel non augmenté.")
         result = evaluate_saved_model(
             model_base_path=str(model_path),
             backend_choice=str(settings.get("backend_choice", "auto")),
@@ -455,6 +630,7 @@ class ProjectJobManager:
             "result": result,
         }
         output.parent.mkdir(parents=True, exist_ok=True)
+        self._set_step("artifacts", "running", "Écriture du fichier d'évaluation finale.")
         output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         self._set_progress(90, "Évaluation finale terminée.")
         return {
@@ -473,17 +649,21 @@ class ProjectJobManager:
         no_execute = bool(settings.get("no_execute", False))
         if no_execute:
             cmd.append("--no-execute")
+        self._set_step("preparation", "running", "Lecture des JSON, CSV et figures partagés.")
+        self._set_step("execution", "running", "Génération du notebook rapport et conversion HTML.")
         try:
             self._run_subprocess(cmd, 10, 90)
         except RuntimeError:
             if no_execute:
                 raise
             self._log("Exécution du notebook impossible ; conversion du rapport sans exécution.")
+            self._set_step("execution", "running", "Conversion HTML sans exécution du notebook.")
             self._run_subprocess(
                 [sys.executable, "scripts/generate_report.py", "--output", output, "--no-execute"],
                 10,
                 90,
             )
+        self._set_step("artifacts", "running", "Vérification du rapport HTML et du notebook.")
         return {
             "artifacts": [
                 self._artifact("Rapport HTML", output),
@@ -495,7 +675,9 @@ class ProjectJobManager:
 
     def _refresh_project_status(self) -> dict[str, Any]:
         output = REPORT_DIR / "project_status.json"
+        self._set_step("preparation", "running", "Lecture des exigences locales du projet.")
         self._set_progress(20, "Analyse des critères du projet.")
+        self._set_step("execution", "running", "Contrôle de présence des notebooks, rapports et artefacts.")
         status = {
             "created_at": self._serialize_dt(self._now()),
             "requirements_source": "project-requirements.pdf",
@@ -510,6 +692,7 @@ class ProjectJobManager:
             "percent": round(done / max(1, len(status["items"])) * 100, 1),
         }
         output.parent.mkdir(parents=True, exist_ok=True)
+        self._set_step("artifacts", "running", "Écriture de la checklist projet.")
         output.write_text(json.dumps(status, indent=2, ensure_ascii=False), encoding="utf-8")
         self._set_progress(90, "Checklist du projet mise à jour.")
         return {

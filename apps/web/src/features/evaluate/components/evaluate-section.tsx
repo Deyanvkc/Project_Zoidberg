@@ -62,7 +62,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
-                        <Label>Dataset</Label>
+                        <Label>Jeu de données</Label>
                         <Select
                             value={dataset}
                             options={[
@@ -73,7 +73,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                         />
                     </div>
                     <div className="grid gap-2">
-                        <Label>Backend</Label>
+                        <Label>Moteur de calcul</Label>
                         <Select
                             value={backend}
                             options={[
@@ -121,17 +121,17 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                     <div className="space-y-4 rounded-md border border-border p-4">
                         <div className="grid gap-2 text-sm sm:grid-cols-2">
                             <p><strong>Modèle :</strong> {result.model_path}</p>
-                            <p><strong>Backend:</strong> {result.backend}</p>
-                            <p><strong>Dataset :</strong> {result.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}</p>
+                            <p><strong>Moteur de calcul :</strong> {result.backend}</p>
+                            <p><strong>Jeu de données :</strong> {result.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}</p>
                             <p><strong>Échantillons :</strong> {result.samples}</p>
-                            <p><strong>Accuracy:</strong> {(result.accuracy * 100).toFixed(2)}%</p>
+                            <p><strong>Exactitude :</strong> {(result.accuracy * 100).toFixed(2)}%</p>
                         </div>
                         <div className="overflow-auto rounded-md border border-border">
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted/60 text-muted-foreground">
                                     <tr>
                                         <th className="px-3 py-2">Classe</th>
-                                        <th className="px-3 py-2">Accuracy</th>
+                                        <th className="px-3 py-2">Exactitude</th>
                                         <th className="px-3 py-2">Correct</th>
                                         <th className="px-3 py-2">Total</th>
                                     </tr>

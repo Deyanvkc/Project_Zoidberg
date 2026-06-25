@@ -41,7 +41,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
         }
         const reader = new FileReader();
         reader.onload = () => setUploadedImage(String(reader.result || ""));
-        reader.onerror = () => setError("Could not read selected image.");
+        reader.onerror = () => setError("Impossible de lire l'image sélectionnée.");
         reader.readAsDataURL(file);
     };
 
@@ -52,7 +52,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
         try {
             const imageData = dataset === "mnist" ? canvasRef.current?.toDataURL() : uploadedImage;
             if (!imageData) {
-                throw new Error(dataset === "mnist" ? "Draw a digit before predicting." : "Select a chest X-ray image before predicting.");
+                throw new Error(dataset === "mnist" ? "Dessine un chiffre avant de prédire." : "Sélectionne une radiographie thoracique avant de prédire.");
             }
             const response = await predictDigit({
                 model_base_path: modelPath,
@@ -192,8 +192,8 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
 
                 {prediction ? (
                     <div className="space-y-3 rounded-md border border-border p-4">
-                        <p className="text-sm"><strong>Backend :</strong> {prediction.backend}</p>
-                        <p className="text-sm"><strong>Dataset :</strong> {prediction.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}</p>
+                        <p className="text-sm"><strong>Moteur de calcul :</strong> {prediction.backend}</p>
+                        <p className="text-sm"><strong>Jeu de données :</strong> {prediction.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}</p>
                         <p className="text-sm"><strong>Prédiction :</strong> {prediction.predicted_class_name}</p>
                         <div className="grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-start">
                             <img

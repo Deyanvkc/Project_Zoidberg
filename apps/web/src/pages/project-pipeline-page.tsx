@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, FileText, FlaskConical, Play, RefreshCw, Square, Wand2 } from "lucide-react";
+import { CheckCircle2, Circle, FileText, FlaskConical, Loader2, Play, RefreshCw, Square, Wand2, XCircle } from "lucide-react";
 
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -8,7 +8,7 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Progress } from "@/shared/ui/progress";
 import { Select } from "@/shared/ui/select";
-import type { JobKind, JobPreset, JobState, ProjectStatus } from "@/shared/lib/types";
+import type { JobKind, JobPreset, JobState, ProgressStep, ProjectStatus } from "@/shared/lib/types";
 import {
     getJobState,
     getProjectStatus,
@@ -26,6 +26,7 @@ const emptyJob: JobState = {
     updated_at: new Date().toISOString(),
     logs: [],
     artifacts: [],
+    steps: [],
     metrics_summary: {},
     error: null,
 };
@@ -34,10 +35,10 @@ const ACTIONS: Array<{ kind: JobKind; label: string; description: string }> = [
     { kind: "refresh_project_status", label: "Vérifier les critères", description: "Met à jour la checklist du sujet et du grading." },
     { kind: "train_baseline", label: "Lancer la régression logistique", description: "Baseline linéaire rapide pour comparer les modèles." },
     { kind: "train_mlp", label: "Lancer le MLP", description: "Réseau dense à une couche cachée, configurable." },
-    { kind: "train_cnn", label: "Lancer le CNN", description: "Modèle image principal, avec backend NumPy par défaut." },
+    { kind: "train_cnn", label: "Lancer le CNN", description: "Modèle image principal, avec moteur NumPy par défaut." },
     { kind: "train_som", label: "Lancer la SOM", description: "Carte auto-organisatrice pour visualiser les clusters." },
     { kind: "run_cross_validation", label: "Validation croisée", description: "Génère report/cv_results.json avec moyenne et écart-type." },
-    { kind: "run_simple_split_comparison", label: "Comparer train/test", description: "Compare LR, MLP et CNN sur le même protocole simple." },
+    { kind: "run_simple_split_comparison", label: "Comparer entraînement/test", description: "Compare LR, MLP et CNN sur le même protocole simple." },
     { kind: "run_final_evaluation", label: "Évaluation finale", description: "Évalue le checkpoint sélectionné sur le test officiel." },
     { kind: "generate_report", label: "Générer le rapport", description: "Reconstruit le rapport HTML depuis les artefacts partagés." },
 ];
@@ -172,10 +173,11 @@ export function ProjectPipelinePage() {
                     </CardHeader>
                     <CardContent className="space-y-4">
                         <div className="flex items-center gap-2">
-                            <Badge variant={statusVariant}>{job.status}</Badge>
+                            <Badge variant={statusVariant}>{jobStatusLabel(job.status)}</Badge>
                             <span className="text-sm text-muted-foreground">{job.kind ?? "Aucun job lancé"}</span>
                         </div>
                         <Progress value={job.progress_pct} />
+                        <StepTimeline steps={job.steps} />
                         <div className="flex flex-wrap gap-2">
                             <Button onClick={() => void refresh()} variant="secondary">
                                 <RefreshCw className="h-4 w-4" />
@@ -202,6 +204,62 @@ export function ProjectPipelinePage() {
             </aside>
         </section>
     );
+}
+
+function StepTimeline({ steps }: { steps: ProgressStep[] }) {
+    if (steps.length === 0) return <p className="text-sm text-muted-foreground">Aucune étape détaillée pour le moment.</p>;
+    return (
+        <div className="space-y-2">
+            {steps.map((step) => (
+                <div key={step.id} className="flex gap-3 rounded-md border border-border/70 bg-background px-3 py-2">
+                    <StepIcon status={step.status} />
+                    <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-3">
+                            <p className="truncate text-sm font-medium">{step.label}</p>
+                            {step.progress_pct != null ? (
+                                <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                                    {Math.round(step.progress_pct)}%
+                                </span>
+                            ) : null}
+                        </div>
+                        <p className="truncate text-xs text-muted-foreground">{step.detail ?? statusLabel(step.status)}</p>
+                        {step.progress_pct != null ? (
+                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                                <div
+                                    className="h-full rounded-full bg-primary transition-all"
+                                    style={{ width: `${Math.max(0, Math.min(100, step.progress_pct))}%` }}
+                                />
+                            </div>
+                        ) : null}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function StepIcon({ status }: { status: ProgressStep["status"] }) {
+    if (status === "completed") return <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" />;
+    if (status === "running") return <Loader2 className="mt-0.5 h-4 w-4 animate-spin text-primary" />;
+    if (status === "error") return <XCircle className="mt-0.5 h-4 w-4 text-rose-600" />;
+    if (status === "stopped") return <Square className="mt-0.5 h-4 w-4 text-amber-600" />;
+    return <Circle className="mt-0.5 h-4 w-4 text-muted-foreground" />;
+}
+
+function statusLabel(status: ProgressStep["status"]) {
+    if (status === "completed") return "Terminé";
+    if (status === "running") return "En cours";
+    if (status === "error") return "Erreur";
+    if (status === "stopped") return "Arrêté";
+    return "En attente";
+}
+
+function jobStatusLabel(status: JobState["status"]) {
+    if (status === "completed") return "Terminé";
+    if (status === "running") return "En cours";
+    if (status === "error") return "Erreur";
+    if (status === "stopped") return "Arrêté";
+    return "Inactif";
 }
 
 function Checklist({ status }: { status: ProjectStatus | null }) {

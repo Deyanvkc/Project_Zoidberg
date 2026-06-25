@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, HelpCircle, Pause, Play, Save, SquareTerminal } from "lucide-react";
+import { Activity, CheckCircle2, Circle, HelpCircle, Loader2, Pause, Play, Save, SquareTerminal, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/shared/ui/button";
@@ -9,7 +9,7 @@ import { Label } from "@/shared/ui/label";
 import { Progress } from "@/shared/ui/progress";
 import { Select } from "@/shared/ui/select";
 import { Badge } from "@/shared/ui/badge";
-import type { TrainEvent, TrainState } from "@/shared/lib/types";
+import type { ProgressStep, TrainEvent, TrainState } from "@/shared/lib/types";
 
 import {
     getTrainingState,
@@ -43,6 +43,7 @@ const emptyState: TrainState = {
     step_speeds: [],
     current_step_speeds: [],
     logs: [],
+    steps: [],
 };
 
 interface TrainSectionProps {
@@ -193,12 +194,12 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                     Entraînement
                 </CardTitle>
                 <CardDescription>
-                    Configure le dataset et les hyperparamètres, puis suis la progression en direct.
+                    Configure le jeu de données et les hyperparamètres, puis suis la progression en direct.
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <Field label="Dataset" hint="Pneumonie = radiographies thoraciques Kaggle. MNIST = chiffres manuscrits pour validation rapide du CNN. Le dataset doit être présent dans data/.">
+                    <Field label="Jeu de données" hint="Pneumonie = radiographies thoraciques Kaggle. MNIST = chiffres manuscrits pour validation rapide du CNN. Le jeu de données doit être présent dans data/.">
                         <Select
                             value={form.dataset}
                             options={[
@@ -208,7 +209,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, dataset: event.target.value as "mnist" | "pneumonia" }))}
                         />
                     </Field>
-                    <Field label="Backend" hint="GPU est le backend batché le plus rapide. NumPy vectorise le calcul sur CPU. Python est portable mais lent. Numba compile des kernels CUDA si l'environnement le permet.">
+                    <Field label="Moteur de calcul" hint="GPU est le moteur batché le plus rapide. NumPy vectorise le calcul sur CPU. Python est portable mais lent. Numba compile des noyaux CUDA si l'environnement le permet.">
                         <Select
                             value={form.backend}
                             options={[
@@ -220,7 +221,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numpy" | "numba" | "gpu" }))}
                         />
                     </Field>
-                    <Field label="Époques" hint="Nombre de passages complets sur le train. Trop peu : sous-apprentissage. Trop : risque de surapprentissage.">
+                    <Field label="Époques" hint="Nombre de passages complets sur le jeu d'entraînement. Trop peu : sous-apprentissage. Trop : risque de surapprentissage.">
                         <Input
                             type="number"
                             min={1}
@@ -228,7 +229,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, epochs: Number(event.target.value) || 1 }))}
                         />
                     </Field>
-                    <Field label="Learning rate" hint="Taille du pas de mise à jour. Trop haut : divergence. Trop bas : entraînement lent.">
+                    <Field label="Taux d'apprentissage" hint="Taille du pas de mise à jour. Trop haut : divergence. Trop bas : entraînement lent.">
                         <Input
                             type="number"
                             step="0.0001"
@@ -236,7 +237,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, learning_rate: Number(event.target.value) || 0.01 }))}
                         />
                     </Field>
-                    <Field label="LR decay" hint="Exponential decay multiplier applied per epoch: lr = lr₀ × decay^epoch. 1.0 = no decay. Values like 0.95–0.99 gradually shrink the learning rate so the network settles into a minimum instead of overshooting it.">
+                    <Field label="Décroissance du taux d'apprentissage" hint="Multiplicateur appliqué à chaque époque : lr = lr₀ × décroissance^époque. 1.0 désactive la décroissance. Des valeurs comme 0.95 ou 0.99 réduisent progressivement le pas d'apprentissage.">
                         <Input
                             type="number"
                             step="0.01"
@@ -244,7 +245,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, lr_decay: Number(event.target.value) || 1 }))}
                         />
                     </Field>
-                    <Field label="Échantillons train (0=tout)" hint="Limite le nombre d'images d'entraînement. Utile pour une démonstration rapide.">
+                    <Field label="Échantillons d'entraînement (0=tout)" hint="Limite le nombre d'images d'entraînement. Utile pour une démonstration rapide.">
                         <Input
                             type="number"
                             min={0}
@@ -268,7 +269,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, checkpoint_every: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="Patience early stopping" hint="Arrête automatiquement si la loss ne s'améliore plus. 0 = désactivé.">
+                    <Field label="Patience d'arrêt anticipé" hint="Arrête automatiquement si la perte ne s'améliore plus. 0 = désactivé.">
                         <Input
                             type="number"
                             min={0}
@@ -276,7 +277,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, early_stop_patience: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="LR reduce patience (0=off)" hint="ReduceLROnPlateau: if the loss doesn't improve for this many epochs, multiply the learning rate by the reduce factor. Helps escape flat regions. 0 = disabled. Typical value: 3–5 epochs.">
+                    <Field label="Patience de réduction LR" hint="Réduit le taux d'apprentissage si la perte ne s'améliore plus pendant ce nombre d'époques. 0 désactive ce mécanisme. Valeur typique : 3 à 5 époques.">
                         <Input
                             type="number"
                             min={0}
@@ -284,7 +285,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_patience: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="LR reduce factor" hint="Multiplier applied to the learning rate when a plateau is detected (see LR reduce patience). E.g. 0.5 halves the learning rate. Must be between 0 and 1 — smaller values make a more aggressive reduction.">
+                    <Field label="Facteur de réduction LR" hint="Multiplicateur appliqué au taux d'apprentissage quand un plateau est détecté. Par exemple, 0.5 divise le taux d'apprentissage par deux. La valeur doit rester entre 0 et 1.">
                         <Input
                             type="number"
                             step="0.05"
@@ -294,7 +295,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_factor: Number(event.target.value) || 0.5 }))}
                         />
                     </Field>
-                    <Field label="Batch size (1=SGD)" hint="Nombre d'images par mise à jour. Un batch plus grand stabilise le gradient.">
+                    <Field label="Taille de batch (1 = SGD)" hint="Nombre d'images par mise à jour. Un batch plus grand stabilise le gradient.">
                         <Input
                             type="number"
                             min={1}
@@ -310,7 +311,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             Paramètres pneumonia
                         </h3>
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                            <Field label="Image size (px)" hint="Taille cible des images (carrée). 64 est le compromis vitesse/détail historique. Augmenter à 96 ou 128 capture plus de détails au prix d'un coût ×2 à ×4 par image.">
+                            <Field label="Taille d'image (px)" hint="Taille cible des images carrées. 64 est le compromis vitesse/détail historique. Augmenter à 96 ou 128 capture plus de détails au prix d'un coût plus élevé.">
                                 <Input
                                     type="number"
                                     min={24}
@@ -319,7 +320,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                     onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_image_size: Number(event.target.value) || 64 }))}
                                 />
                             </Field>
-                            <Field label="Stratégie d'équilibrage" hint="Le train contient environ 74 % de PNEUMONIA. oversample duplique la classe minoritaire, undersample réduit la majoritaire, class_weight pondère la loss.">
+                            <Field label="Stratégie d'équilibrage" hint="Le jeu d'entraînement contient environ 74 % de PNEUMONIA. oversample duplique la classe minoritaire, undersample réduit la majoritaire, class_weight pondère la perte.">
                                 <Select
                                     value={form.pneumonia_balance}
                                     options={[
@@ -398,17 +399,19 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
 
                 <div className="space-y-3 rounded-md border border-border p-4">
                     <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={statusBadgeVariant}>{state.status}</Badge>
+                        <Badge variant={statusBadgeVariant}>{trainingStatusLabel(state.status)}</Badge>
                         <span className="text-sm text-muted-foreground">{state.message}</span>
                     </div>
                     <Progress value={state.progress_pct} />
                     <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-4">
-                        <p>Epoch: {state.current_epoch}/{state.total_epochs || "-"}</p>
+                        <p>Époque : {state.current_epoch}/{state.total_epochs || "-"}</p>
                         <p>Étape : {state.current_step || 0}</p>
-                        <p>Loss : {state.current_loss?.toFixed(4) ?? "-"}</p>
+                        <p>Perte : {state.current_loss?.toFixed(4) ?? "-"}</p>
                         <p>Vitesse : {state.current_speed != null ? `${state.current_speed.toFixed(1)} img/s` : "-"}</p>
                     </div>
                 </div>
+
+                <StepTimeline steps={state.steps ?? []} />
 
                 {state.sample_images && state.sample_images.length > 0 ? (
                     <TrainingSamples samples={state.sample_images} />
@@ -427,9 +430,9 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                 />
 
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <MetricList title="Loss par époque" items={state.epoch_losses.map((value) => value.toFixed(4))} />
+                    <MetricList title="Perte par époque" items={state.epoch_losses.map((value) => value.toFixed(4))} />
                     <MetricList
-                        title="Accuracy par époque"
+                        title="Exactitude par époque"
                         items={state.epoch_accuracies.map((value) => `${(value * 100).toFixed(2)}%`)}
                     />
                 </div>
@@ -451,6 +454,68 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     );
 }
 
+function StepTimeline({ steps }: { steps: ProgressStep[] }) {
+    if (steps.length === 0) return null;
+    return (
+        <div className="rounded-md border border-border p-4">
+            <h4 className="mb-3 text-sm font-medium">Progression détaillée</h4>
+            <div className="grid gap-2">
+                {steps.map((step) => (
+                    <div key={step.id} className="flex gap-3 rounded-md border border-border/70 bg-background px-3 py-2">
+                        <StepIcon status={step.status} />
+                        <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-3">
+                                <p className="truncate text-sm font-medium">{step.label}</p>
+                                {step.progress_pct != null ? (
+                                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                                        {Math.round(step.progress_pct)}%
+                                    </span>
+                                ) : null}
+                            </div>
+                            <p className="truncate text-xs text-muted-foreground">
+                                {step.detail ?? statusLabel(step.status)}
+                            </p>
+                            {step.progress_pct != null ? (
+                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                                    <div
+                                        className="h-full rounded-full bg-primary transition-all"
+                                        style={{ width: `${Math.max(0, Math.min(100, step.progress_pct))}%` }}
+                                    />
+                                </div>
+                            ) : null}
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function StepIcon({ status }: { status: ProgressStep["status"] }) {
+    if (status === "completed") return <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" />;
+    if (status === "running") return <Loader2 className="mt-0.5 h-4 w-4 animate-spin text-primary" />;
+    if (status === "error") return <XCircle className="mt-0.5 h-4 w-4 text-rose-600" />;
+    if (status === "stopped") return <SquareTerminal className="mt-0.5 h-4 w-4 text-amber-600" />;
+    return <Circle className="mt-0.5 h-4 w-4 text-muted-foreground" />;
+}
+
+function statusLabel(status: ProgressStep["status"]) {
+    if (status === "completed") return "Terminé";
+    if (status === "running") return "En cours";
+    if (status === "error") return "Erreur";
+    if (status === "stopped") return "Arrêté";
+    return "En attente";
+}
+
+function trainingStatusLabel(status: TrainState["status"]) {
+    if (status === "completed") return "Terminé";
+    if (status === "running") return "En cours";
+    if (status === "paused") return "En pause";
+    if (status === "stopped") return "Arrêté";
+    if (status === "error") return "Erreur";
+    return "Inactif";
+}
+
 function Hint({ text }: { text: string }) {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
@@ -470,7 +535,7 @@ function Hint({ text }: { text: string }) {
                 type="button"
                 onClick={() => setOpen((v) => !v)}
                 className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
-                aria-label="Show help"
+                aria-label="Afficher l'aide"
             >
                 <HelpCircle className="h-3.5 w-3.5" />
             </button>

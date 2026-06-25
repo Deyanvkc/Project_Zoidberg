@@ -52,6 +52,7 @@ class TrainState(BaseModel):
     epoch_accuracies: list[float]
     logs: list[str]
     sample_images: list[dict] = []
+    steps: list[dict] = []
 
 
 class TrainControlResponse(BaseModel):
@@ -203,6 +204,14 @@ class JobArtifact(BaseModel):
     exists: bool
 
 
+class ProgressStep(BaseModel):
+    id: str
+    label: str
+    status: Literal["pending", "running", "completed", "error", "stopped"]
+    detail: str | None = None
+    progress_pct: int | None = None
+
+
 class JobState(BaseModel):
     status: JobStatus
     kind: JobKind | None = None
@@ -212,6 +221,7 @@ class JobState(BaseModel):
     updated_at: datetime
     logs: list[str] = Field(default_factory=list)
     artifacts: list[JobArtifact] = Field(default_factory=list)
+    steps: list[ProgressStep] = Field(default_factory=list)
     metrics_summary: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
 

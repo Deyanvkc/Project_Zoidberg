@@ -41,7 +41,7 @@ class TrainingManager:
         self._running_global_steps = 0
 
         self._status = "idle"
-        self._message = "Ready"
+        self._message = "Prêt"
         self._started_at: datetime | None = None
         self._updated_at = self._now()
 
@@ -62,6 +62,7 @@ class TrainingManager:
             "epoch_accuracies": [],
             "log_lines": [],
             "sample_images": [],
+            "steps": [],
             "completed_epochs": 0,
             "last_step": 0,
             "total_epochs": 0,
@@ -173,6 +174,7 @@ class TrainingManager:
             "current_step_speeds": list(self._session.get("current_step_speeds", [])),
             "logs": list(self._session["log_lines"][-120:]),
             "sample_images": list(self._session.get("sample_images", [])),
+            "steps": list(self._session.get("steps", [])),
         }
 
     def get_state(self) -> dict[str, Any]:
@@ -187,6 +189,66 @@ class TrainingManager:
     def _set_status_locked(self, status: str, message: str) -> None:
         self._status = status
         self._message = message
+        self._updated_at = self._now()
+
+    def _training_steps(self, dataset_choice: str) -> list[dict[str, Any]]:
+        dataset_label = "radiographies" if dataset_choice == "pneumonia" else "MNIST"
+        return [
+            {"id": "initialisation", "label": "Initialisation", "status": "pending", "detail": None, "progress_pct": 0},
+            {"id": "preparation", "label": f"Préparation des images {dataset_label}", "status": "pending", "detail": None, "progress_pct": 0},
+            {"id": "training", "label": "Entraînement", "status": "pending", "detail": None, "progress_pct": 0},
+            {"id": "evaluation", "label": "Évaluation intermédiaire/finale", "status": "pending", "detail": None, "progress_pct": 0},
+            {"id": "saving", "label": "Sauvegarde du checkpoint", "status": "pending", "detail": None, "progress_pct": 0},
+        ]
+
+    def _set_step_locked(
+        self,
+        step_id: str,
+        status: str,
+        detail: str | None = None,
+        progress_pct: int | None = None,
+    ) -> None:
+        for step in self._session.get("steps", []):
+            if step["id"] == step_id:
+                previous_status = step.get("status")
+                step["status"] = status
+                step["detail"] = detail
+                if progress_pct is not None:
+                    step["progress_pct"] = max(0, min(100, int(progress_pct)))
+                elif status == "completed":
+                    step["progress_pct"] = 100
+                elif status == "pending":
+                    step["progress_pct"] = 0
+                elif status == "running" and previous_status != "running":
+                    step["progress_pct"] = 0
+                break
+        self._updated_at = self._now()
+
+    def _complete_open_steps_locked(self) -> None:
+        for step in self._session.get("steps", []):
+            if step["status"] in {"pending", "running"}:
+                step["status"] = "completed"
+                step["progress_pct"] = 100
+
+    def _mark_step_error_locked(self, detail: str) -> None:
+        for step in self._session.get("steps", []):
+            if step["status"] == "running":
+                step["status"] = "error"
+                step["detail"] = detail
+                return
+        for step in self._session.get("steps", []):
+            if step["status"] == "pending":
+                step["status"] = "error"
+                step["detail"] = detail
+                return
+
+    def _set_step_progress_locked(self, step_id: str, progress_pct: int, detail: str | None = None) -> None:
+        for step in self._session.get("steps", []):
+            if step["id"] == step_id:
+                step["progress_pct"] = max(0, min(99, int(progress_pct)))
+                if detail:
+                    step["detail"] = detail
+                break
         self._updated_at = self._now()
 
     def _emit(self, event_type: str, *, message: str = "", data: dict[str, Any] | None = None) -> None:
@@ -213,14 +275,14 @@ class TrainingManager:
     def start(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
-                raise RuntimeError("Training is already running.")
+                raise RuntimeError("Un entraînement est déjà en cours.")
 
             self._stop_flag = threading.Event()
             self._pause_flag = threading.Event()
             self._running_global_steps = 0
             self._running_total_steps = 0
 
-            self._set_status_locked("running", "Training started")
+            self._set_status_locked("running", "Entraînement lancé")
             self._started_at = self._now()
             self._session["progress_pct"] = 0
             self._session["current_step"] = 0
@@ -234,29 +296,29 @@ class TrainingManager:
             )
             self._thread.start()
 
-        self._emit("state", message="Training started")
+        self._emit("state", message="Entraînement lancé")
         return self.get_state()
 
     def pause(self) -> dict[str, Any]:
         with self._lock:
             if self._status != "running" or self._pause_flag is None:
-                raise RuntimeError("Training is not running.")
+                raise RuntimeError("Aucun entraînement n'est en cours.")
             self._pause_flag.set()
-            self._set_status_locked("running", "Pause requested")
-            self._append_log_locked("[pause] requested; finishing current step.")
+            self._set_status_locked("running", "Pause demandée")
+            self._append_log_locked("[pause] demandée ; fin de l'étape courante.")
 
-        self._emit("control", message="Pause requested")
+        self._emit("control", message="Pause demandée")
         return self.get_state()
 
     def stop(self) -> dict[str, Any]:
         with self._lock:
             if self._status != "running" or self._stop_flag is None:
-                raise RuntimeError("Training is not running.")
+                raise RuntimeError("Aucun entraînement n'est en cours.")
             self._stop_flag.set()
-            self._append_log_locked("[stop] requested; finishing current step.")
-            self._set_status_locked("running", "Stop requested")
+            self._append_log_locked("[stop] demandé ; fin de l'étape courante.")
+            self._set_status_locked("running", "Arrêt demandé")
 
-        self._emit("control", message="Stop requested")
+        self._emit("control", message="Arrêt demandé")
         return self.get_state()
 
     def _update_progress_locked(self) -> None:
@@ -265,6 +327,10 @@ class TrainingManager:
             return
         pct = int(min(100, (self._running_global_steps / self._running_total_steps) * 100))
         self._session["progress_pct"] = pct
+        for step in self._session.get("steps", []):
+            if step["id"] == "training" and step["status"] == "running":
+                step["progress_pct"] = min(99, pct)
+                break
 
     def _run_fast_gpu_training(self, *, dataset_choice, image_size, augment, balance,
                                n_classes, total_epochs, batch_size, train_limit, test_limit,
@@ -298,6 +364,8 @@ class TrainingManager:
         _flog(f"[fast] backend batché GPU image_size={image_size}")
         with self._lock:
             self._set_status_locked("running", "Décodage des images…")
+            self._set_step_locked("initialisation", "completed", "Backend rapide initialisé.")
+            self._set_step_locked("preparation", "running", "Décodage des images et lecture du cache disque.")
         _flog("[fast] décodage des images… (~70 s au 1er run pour ce réglage, "
               "quasi instantané ensuite grâce au cache disque)")
 
@@ -308,6 +376,14 @@ class TrainingManager:
             raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
         Xtr, ytr = _load_split(data / "train", image_size, n_classes, train_limit, augment, bal, 42)
         Xte, yte = _load_split(data / "test", image_size, n_classes, test_limit, False, None, 42)
+        with self._lock:
+            self._set_step_locked(
+                "preparation",
+                "completed",
+                f"Tenseurs prêts : train={tuple(Xtr.shape)} test={tuple(Xte.shape)}.",
+            )
+            self._set_step_locked("training", "running", "Entraînement batché en cours.")
+        self._emit("state", message="Préparation des images terminée.")
 
         label_names = ({0: "NORMAL", 1: "PNEUMONIA"} if n_classes == 2
                        else {0: "NORMAL", 1: "VIRUS", 2: "BACTERIA"})
@@ -365,6 +441,11 @@ class TrainingManager:
                 self._session["epoch_losses"].append(loss)
                 self._session["epoch_accuracies"].append(acc)
                 self._session["progress_pct"] = int((ep + 1) / max(total_epochs, 1) * 100)
+                self._set_step_progress_locked(
+                    "training",
+                    self._session["progress_pct"],
+                    f"Époque {ep + 1}/{total_epochs} terminée.",
+                )
             _flog(f"[epoch {ep + 1}/{total_epochs}] loss={loss:.4f} "
                   f"test_acc={acc * 100:.2f}% ({speed:.0f} img/s, {device})")
 
@@ -379,7 +460,13 @@ class TrainingManager:
 
         stopped = bool(self._stop_flag and self._stop_flag.is_set())
         with self._lock:
+            if stopped:
+                self._set_step_locked("training", "stopped", "Entraînement arrêté.")
+            else:
+                self._set_step_locked("training", "completed", "Toutes les époques batchées sont terminées.")
+                self._set_step_locked("evaluation", "completed", "Accuracy test calculée à chaque époque.")
             if save_path:
+                self._set_step_locked("saving", "running", "Sauvegarde du meilleur checkpoint.")
                 if not saved_best:  # arrêt avant qu'une epoch ne se termine
                     net.save(save_path)
                 try:  # recharge le MEILLEUR checkpoint pour Evaluate/Predict
@@ -390,11 +477,13 @@ class TrainingManager:
                 self._append_log_locked(
                     f"[{'stopped' if stopped else 'done'}] meilleur test_acc="
                     f"{max(best_acc, 0) * 100:.2f}% sauvegardé -> {save_path}.json")
+                self._set_step_locked("saving", "completed", "Meilleur checkpoint sauvegardé.")
             if not stopped:
                 self._session["progress_pct"] = 100
+                self._complete_open_steps_locked()
             self._set_status_locked(
                 "stopped" if stopped else "completed",
-                "Training stopped" if stopped else "Training completed")
+                "Entraînement arrêté" if stopped else "Entraînement terminé")
         self._emit("stopped" if stopped else "completed", message=self._message)
 
     def _train_worker(self, payload: dict[str, Any]) -> None:
@@ -419,6 +508,8 @@ class TrainingManager:
             pneumonia_balance = str(payload.get("pneumonia_balance", "none"))
             pneumonia_image_size = int(payload.get("pneumonia_image_size", 64))
             pneumonia_n_classes = int(payload.get("pneumonia_n_classes", 2))
+            self._session["steps"] = self._training_steps(dataset_choice)
+            self._set_step_locked("initialisation", "running", "Lecture des paramètres d'entraînement.")
             if dataset_choice == "pneumonia" and backend != "gpu":
                 train_cnn.validate_pneumonia_image_size(pneumonia_image_size)
 
@@ -449,6 +540,7 @@ class TrainingManager:
 
             if not resuming:
                 self._reset_session_locked()
+                self._session["steps"] = self._training_steps(dataset_choice)
                 self._session["total_epochs"] = epochs
                 self._session["backend_name"] = backend
                 self._session["learning_rate"] = learning_rate
@@ -478,6 +570,8 @@ class TrainingManager:
             total_epochs = self._session["total_epochs"]
 
             self._session["is_paused"] = False
+            self._set_step_locked("initialisation", "completed", "Paramètres validés.")
+            self._set_step_locked("preparation", "running", "Chargement et préparation des images.")
             self._session["current_epoch"] = start_epoch
             self._session["current_step"] = start_step
             self._session["current_loss"] = None
@@ -499,7 +593,7 @@ class TrainingManager:
             if disk_resume_error is not None:
                 self._append_log_locked(
                     "[resume] disk checkpoint load failed; starting a new run. "
-                    f"Reason: {disk_resume_error}"
+                    f"Raison : {disk_resume_error}"
                 )
 
             action = "resume" if resuming else "start"
@@ -514,7 +608,7 @@ class TrainingManager:
             best_epoch_loss = self._session["best_epoch_loss"]
             patience_counter = self._session["patience_counter"]
 
-        self._emit("log", message="Training setup complete")
+        self._emit("log", message="Configuration de l'entraînement terminée")
 
         loss_history: list[float] = []
         running_loss_sum = 0.0
@@ -787,6 +881,15 @@ class TrainingManager:
             probe_dataset = monitor_dataset[:probe_count]
             probe_labels = monitor_raw[:probe_count]
 
+            with self._lock:
+                self._set_step_locked(
+                    "preparation",
+                    "completed",
+                    f"{len(tr_dataset)} images d'entraînement prêtes ; {len(monitor_dataset)} images de validation/test prêtes.",
+                )
+                self._set_step_locked("training", "running", "Construction du réseau et démarrage des époques.")
+            self._emit("state", message="Préparation des images terminée.")
+
             network = self._network if (resuming and self._network is not None) else build_network_fn()
             remaining_epochs = max(total_epochs - start_epoch, 0)
 
@@ -851,6 +954,10 @@ class TrainingManager:
                 and not stopped_now
                 and final_test_dataset
             ):
+                with self._lock:
+                    self._set_step_locked("training", "completed", "Toutes les époques sont terminées.")
+                    self._set_step_locked("evaluation", "running", "Évaluation sur le test officiel.")
+                self._emit("state", message="Évaluation finale en cours.")
                 final_test_acc = train_mnist.evaluate_accuracy(
                     network, final_test_dataset, final_test_raw
                 )
@@ -864,31 +971,44 @@ class TrainingManager:
                 stopped = stopped_now
 
                 if paused:
+                    self._set_step_locked("training", "stopped", "Entraînement mis en pause.")
                     self._session["is_paused"] = True
                     if s_save_path:
+                        self._set_step_locked("saving", "running", "Sauvegarde du checkpoint de pause.")
                         meta = self._build_training_meta_locked()
                         save_training_state(network, s_save_path, training_meta=meta)
                         self._append_log_locked(f"[paused] saved {s_save_path}.json")
-                    self._set_status_locked("paused", "Training paused")
+                        self._set_step_locked("saving", "completed", "Checkpoint de pause sauvegardé.")
+                    self._set_status_locked("paused", "Entraînement en pause")
                     final_event = "paused"
                 elif stopped:
+                    self._set_step_locked("training", "stopped", "Entraînement arrêté.")
                     if s_save_path:
+                        self._set_step_locked("saving", "running", "Sauvegarde du checkpoint d'arrêt.")
                         meta = self._build_training_meta_locked()
                         save_training_state(network, s_save_path, training_meta=meta)
                         self._append_log_locked(f"[stopped] saved {s_save_path}.json")
-                    self._set_status_locked("stopped", "Training stopped")
+                        self._set_step_locked("saving", "completed", "Checkpoint d'arrêt sauvegardé.")
+                    self._set_status_locked("stopped", "Entraînement arrêté")
                     final_event = "stopped"
                 else:
                     self._session["progress_pct"] = 100
+                    self._set_step_locked("training", "completed", "Toutes les époques sont terminées.")
                     if final_test_acc is not None:
                         self._append_log_locked(
                             f"[final test] accuracy={final_test_acc * 100:.2f}%"
                         )
+                        self._set_step_locked("evaluation", "completed", "Métriques finales calculées.")
+                    else:
+                        self._set_step_locked("evaluation", "completed", "Accuracy de suivi calculée pendant les époques.")
                     if s_save_path:
+                        self._set_step_locked("saving", "running", "Sauvegarde du checkpoint final.")
                         meta = self._build_training_meta_locked()
                         save_training_state(network, s_save_path, training_meta=meta)
                         self._append_log_locked(f"[done] saved {s_save_path}.json")
-                    self._set_status_locked("completed", "Training completed")
+                        self._set_step_locked("saving", "completed", "Checkpoint final sauvegardé.")
+                    self._complete_open_steps_locked()
+                    self._set_status_locked("completed", "Entraînement terminé")
                     final_event = "completed"
 
             self._emit(final_event, message=self._message)
@@ -896,5 +1016,6 @@ class TrainingManager:
         except Exception as exc:  # pragma: no cover - depends on runtime env
             with self._lock:
                 self._append_log_locked(f"[error] {exc}")
-                self._set_status_locked("error", f"Training failed: {exc}")
+                self._mark_step_error_locked(str(exc))
+                self._set_status_locked("error", f"Échec de l'entraînement : {exc}")
             self._emit("error", message=str(exc))

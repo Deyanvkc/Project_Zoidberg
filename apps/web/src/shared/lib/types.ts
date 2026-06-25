@@ -23,6 +23,7 @@ export interface TrainState {
     current_step_speeds: number[];
     logs: string[];
     sample_images?: { image: string; label: string }[];
+    steps?: ProgressStep[];
 }
 
 export interface TrainControlResponse {
@@ -115,6 +116,14 @@ export interface JobArtifact {
     exists: boolean;
 }
 
+export interface ProgressStep {
+    id: string;
+    label: string;
+    status: "pending" | "running" | "completed" | "error" | "stopped";
+    detail?: string | null;
+    progress_pct?: number | null;
+}
+
 export interface JobState {
     status: JobStatus;
     kind: JobKind | null;
@@ -124,6 +133,7 @@ export interface JobState {
     updated_at: string;
     logs: string[];
     artifacts: JobArtifact[];
+    steps: ProgressStep[];
     metrics_summary: Record<string, unknown>;
     error: string | null;
 }

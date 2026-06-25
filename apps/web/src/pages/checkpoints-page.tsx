@@ -14,7 +14,7 @@ export function CheckpointsPage({ modelPath, onModelPathChange }: CheckpointsPag
             <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
                 <h2 className="text-lg font-semibold">Navigateur de checkpoints</h2>
                 <p className="mt-2 text-sm text-muted-foreground">
-                    Select an existing checkpoint to update the active model path used across training, evaluation, and drawing.
+                    Sélectionne un checkpoint existant pour mettre à jour le modèle actif utilisé par l'entraînement, l'évaluation et la prédiction.
                 </p>
                 <div className="mt-4 space-y-1">
                     <p className="text-xs text-muted-foreground">Modèle actif</p>
@@ -22,8 +22,8 @@ export function CheckpointsPage({ modelPath, onModelPathChange }: CheckpointsPag
                 </div>
                 <div className="mt-6 space-y-3 text-xs text-muted-foreground">
                     <p>Les checkpoints sont stockés dans le dossier <code className="font-mono">checkpoints/</code>.</p>
-                    <p>💾 They are saved automatically during training based on the checkpoint interval setting.</p>
-                    <p>▶️ Click any checkpoint to set it as the active model for all other pages.</p>
+                    <p>Ils sont sauvegardés automatiquement pendant l'entraînement selon l'intervalle configuré.</p>
+                    <p>Un clic sur un checkpoint le définit comme modèle actif pour les autres pages.</p>
                 </div>
             </div>
         </section>
