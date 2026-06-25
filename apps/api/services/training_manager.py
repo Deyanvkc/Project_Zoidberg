@@ -419,6 +419,8 @@ class TrainingManager:
             pneumonia_balance = str(payload.get("pneumonia_balance", "none"))
             pneumonia_image_size = int(payload.get("pneumonia_image_size", 64))
             pneumonia_n_classes = int(payload.get("pneumonia_n_classes", 2))
+            if dataset_choice == "pneumonia" and backend != "gpu":
+                train_cnn.validate_pneumonia_image_size(pneumonia_image_size)
 
             resuming = False
             start_epoch = 0

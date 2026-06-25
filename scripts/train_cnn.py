@@ -55,6 +55,15 @@ DEFAULT_CONV_POOL_SPECS_64 = [
 ]
 
 
+def validate_pneumonia_image_size(image_size: int) -> int:
+    """Validate the CNN spatial stack for the requested input size."""
+    image_size = int(image_size)
+    train_mnist.compute_fc_input_size(
+        (1, image_size, image_size), DEFAULT_CONV_POOL_SPECS_64
+    )
+    return image_size
+
+
 # --- Construction du reseau --------------------------------------------
 
 def build_pneumonia_network(backend, image_size: int = 64, n_classes: int = 2):
@@ -70,6 +79,7 @@ def build_pneumonia_network(backend, image_size: int = 64, n_classes: int = 2):
     NeuralNetwork = backend["NeuralNetwork"]
     ProblemType = backend["ProblemType"]
 
+    validate_pneumonia_image_size(image_size)
     fc_input_size = train_mnist.compute_fc_input_size(
         (1, image_size, image_size), DEFAULT_CONV_POOL_SPECS_64
     )
@@ -345,6 +355,7 @@ def train_pneumonia(
         (network, test_accuracy)
     """
     random.seed(seed)
+    validate_pneumonia_image_size(image_size)
     backend = train_mnist.load_backend(backend=backend_name)
 
     print(

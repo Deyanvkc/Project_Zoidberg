@@ -313,7 +313,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             <Field label="Image size (px)" hint="Taille cible des images (carrée). 64 est le compromis vitesse/détail historique. Augmenter à 96 ou 128 capture plus de détails au prix d'un coût ×2 à ×4 par image.">
                                 <Input
                                     type="number"
-                                    min={16}
+                                    min={24}
                                     step={16}
                                     value={form.pneumonia_image_size}
                                     onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_image_size: Number(event.target.value) || 64 }))}

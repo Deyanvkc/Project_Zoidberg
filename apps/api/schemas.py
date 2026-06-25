@@ -31,7 +31,7 @@ class TrainStartRequest(BaseModel):
     # Specifique pneumonia : augmente / equilibre les classes pendant le training
     pneumonia_augment: bool = False
     pneumonia_balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
-    pneumonia_image_size: int = Field(default=64, ge=16)
+    pneumonia_image_size: int = Field(default=64, ge=24)
     # 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRAL vs BACTERIAL
     pneumonia_n_classes: Literal[2, 3] = 2
 
@@ -65,7 +65,7 @@ class EvaluateRequest(BaseModel):
     backend_choice: BackendChoice = "auto"
     dataset: DatasetChoice = "pneumonia"
     test_limit: int = Field(default=500, ge=0)
-    pneumonia_image_size: int = Field(default=64, ge=16)
+    pneumonia_image_size: int = Field(default=64, ge=24)
     force_reload: bool = False
 
 
@@ -114,7 +114,7 @@ class PredictRequest(BaseModel):
     dataset: DatasetChoice = "pneumonia"
     image_data: str
     top_k: int = Field(default=3, ge=1, le=10)
-    pneumonia_image_size: int = Field(default=64, ge=16)
+    pneumonia_image_size: int = Field(default=64, ge=24)
     force_reload: bool = False
 
 

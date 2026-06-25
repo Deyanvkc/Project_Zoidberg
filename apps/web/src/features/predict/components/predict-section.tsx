@@ -131,7 +131,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                             <Label>Image size</Label>
                             <Input
                                 type="number"
-                                min={16}
+                                min={24}
                                 value={pneumoniaImageSize}
                                 onChange={(event) => setPneumoniaImageSize(Number(event.target.value) || 64)}
                             />
