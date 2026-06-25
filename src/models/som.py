@@ -63,9 +63,20 @@ class SelfOrganizingMap:
     def _squared_distance(a: Sequence[float], b: Sequence[float]) -> float:
         return sum((float(x) - float(y)) ** 2 for x, y in zip(a, b))
 
+    def _decay(self, step: int, total: int) -> tuple[float, float]:
+        """Learning-rate and neighbourhood radius for a given training step."""
+        progress = step / max(1, total)
+        lr = self.learning_rate * math.exp(-progress)
+        sigma = max(self.sigma, 1e-9) * math.exp(-progress)
+        return lr, sigma
+
     def best_matching_unit(self, sample: Sequence[float]) -> int:
         if not self.weights:
             raise ValueError("SOM weights are not initialized. Call train() first.")
+        if self.input_size is not None and len(sample) != self.input_size:
+            raise ValueError(
+                f"Expected sample of size {self.input_size}, got {len(sample)}"
+            )
         return min(
             range(len(self.weights)),
             key=lambda i: self._squared_distance(sample, self.weights[i]),
@@ -90,7 +101,6 @@ class SelfOrganizingMap:
 
         rng = random.Random(self.seed)
         total_steps = max(1, epochs * len(X))
-        initial_sigma = max(self.sigma, 1e-9)
         step = 0
         self.qe_history = []
 
@@ -101,9 +111,7 @@ class SelfOrganizingMap:
                 sample = X[sample_index]
                 bmu = self.best_matching_unit(sample)
                 bmu_x, bmu_y = self._coords(bmu)
-                progress = step / total_steps
-                lr = self.learning_rate * math.exp(-progress)
-                sigma = initial_sigma * math.exp(-progress)
+                lr, sigma = self._decay(step, total_steps)
                 radius_sq = max(sigma * sigma, 1e-12)
 
                 for unit_index, weights in enumerate(self.weights):
