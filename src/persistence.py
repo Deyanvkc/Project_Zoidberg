@@ -118,7 +118,7 @@ def load_model(path, backend=None, use_numba=None):
     layer_registry: dict = {
         name: backend_module[name]
         for name in ("ConvolutionalLayer", "PoolingLayer", "FlattenLayer",
-                     "FullyConnectedLayer", "ReLULayer")
+                     "GlobalAveragePoolingLayer", "FullyConnectedLayer", "ReLULayer")
         if name in backend_module
     }
 

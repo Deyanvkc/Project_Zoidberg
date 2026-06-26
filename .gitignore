@@ -1,4 +1,10 @@
 data/*
+!data/prepared_datasets/
+data/prepared_datasets/*
+!data/prepared_datasets/presets.json
+!data/training_registry/
+data/training_registry/*
+!data/training_registry/presets.json
 checkpoints/*
 !checkpoints/baseline/
 !checkpoints/baseline/*.json

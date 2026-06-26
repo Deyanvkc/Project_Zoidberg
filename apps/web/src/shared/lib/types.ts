@@ -26,6 +26,86 @@ export interface TrainState {
     steps?: ProgressStep[];
 }
 
+export interface DatasetInspection {
+    root: string;
+    total_images: number;
+    sampled_images: number;
+    by_split: Record<string, number>;
+    by_class: Record<string, number>;
+    by_split_class: Record<string, Record<string, number>>;
+    by_subtype: Record<string, number>;
+    by_split_subtype: Record<string, Record<string, number>>;
+    width: Record<string, number | null>;
+    height: Record<string, number | null>;
+    file_size_bytes: Record<string, number | null>;
+    modes: Record<string, number>;
+    common_resolutions: Array<{ resolution: string; count: number }>;
+    unreadable: Array<{ path: string; error: string }>;
+    generated_at: string;
+}
+
+export interface MutationOption {
+    id: string;
+    label: string;
+    enabled: boolean;
+    params: Record<string, number>;
+}
+
+export interface PreparedDataset {
+    id: string;
+    name: string;
+    created_at: string;
+    source_root: string;
+    artifact_path?: string;
+    dataset_path?: string;
+    status?: string;
+    process_stats?: {
+        processed_images?: number;
+        augmented_images?: number;
+        total_output_images?: number;
+        counts?: Record<string, Record<string, number>>;
+        subtype_counts?: Record<string, Record<string, number>>;
+    };
+    stats: Record<string, unknown>;
+    resize: Record<string, unknown>;
+    mutations: MutationOption[];
+    class_targets?: Record<string, number>;
+    balance: "none" | "oversample" | "undersample" | "class_weight";
+    n_classes: 2 | 3;
+    seed: number;
+}
+
+export interface DataPreparationPreset {
+    id: string;
+    name: string;
+    created_at: string;
+    updated_at: string;
+    resize: Record<string, unknown>;
+    mutations: MutationOption[];
+    class_targets?: Record<string, number>;
+    balance: "none" | "oversample" | "undersample" | "class_weight";
+    n_classes: 2 | 3;
+    seed: number;
+}
+
+export interface PreparationProgress {
+    status: "idle" | "running" | "completed" | "error";
+    processed: number;
+    target: number;
+    percent: number;
+    message: string;
+    current_path?: string | null;
+    updated_at?: string | null;
+}
+
+export interface ModelBlueprint {
+    algorithm: string;
+    input_size: number;
+    n_classes: number;
+    layers: Array<Record<string, string | number>>;
+    node_count: number;
+}
+
 export interface TrainControlResponse {
     ok: boolean;
     detail: string;
@@ -96,81 +176,10 @@ export interface NetworkInfo {
     layers: NetworkLayerInfo[];
 }
 
-export type JobKind =
-    | "train_baseline"
-    | "train_mlp"
-    | "train_cnn"
-    | "train_som"
-    | "run_cross_validation"
-    | "run_simple_split_comparison"
-    | "run_final_evaluation"
-    | "generate_report"
-    | "refresh_project_status";
-
-export type JobPreset = "demo" | "rapide" | "complet";
-export type JobStatus = "idle" | "running" | "completed" | "stopped" | "error";
-
-export interface JobArtifact {
-    label: string;
-    path: string;
-    exists: boolean;
-}
-
 export interface ProgressStep {
     id: string;
     label: string;
     status: "pending" | "running" | "completed" | "error" | "stopped";
     detail?: string | null;
     progress_pct?: number | null;
-}
-
-export interface JobState {
-    status: JobStatus;
-    kind: JobKind | null;
-    preset: JobPreset | null;
-    progress_pct: number;
-    started_at: string | null;
-    updated_at: string;
-    logs: string[];
-    artifacts: JobArtifact[];
-    steps: ProgressStep[];
-    metrics_summary: Record<string, unknown>;
-    error: string | null;
-}
-
-export interface JobControlResponse {
-    ok: boolean;
-    detail: string;
-    state: JobState;
-}
-
-export interface JobEvent {
-    id: number;
-    type: string;
-    timestamp: string;
-    message: string;
-    data: Record<string, unknown>;
-    state: JobState;
-}
-
-export interface ProjectStatus {
-    created_at: string | null;
-    summary: { ok: number; total: number; percent: number };
-    items: Array<{ label: string; path: string; status: "ok" | "missing" | string }>;
-    augmentation_policy: {
-        applique_sur?: string;
-        jamais_sur?: string[];
-        autorisees?: string[];
-        interdites?: string[];
-        sens_dataset?: string;
-    };
-    missing?: boolean;
-}
-
-export interface ProjectResults {
-    runs: Array<Record<string, string>>;
-    cv_results: Record<string, unknown> | null;
-    simple_split_results: Record<string, unknown> | null;
-    final_evaluation: Record<string, unknown> | null;
-    project_status: ProjectStatus | null;
 }

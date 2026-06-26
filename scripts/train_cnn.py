@@ -55,6 +55,8 @@ DEFAULT_CONV_POOL_SPECS_64 = [
     {"type": "pool", "stride": 2},                           # 28 -> 14
     {"type": "conv", "nb_filters": 64, "filter_size": 3},   # 14 -> 12
     {"type": "pool", "stride": 2},                           # 12 ->  6
+    {"type": "conv", "nb_filters": 128, "filter_size": 3},  # 6 -> 4
+    {"type": "pool", "stride": 2},                           # 4 -> 2
 ]
 
 
@@ -76,16 +78,13 @@ def build_pneumonia_network(backend, image_size: int = 64, n_classes: int = 2):
     """
     ConvolutionalLayer = backend["ConvolutionalLayer"]
     PoolingLayer = backend["PoolingLayer"]
-    FlattenLayer = backend["FlattenLayer"]
+    GlobalAveragePoolingLayer = backend["GlobalAveragePoolingLayer"]
     FullyConnectedLayer = backend["FullyConnectedLayer"]
     ReLULayer = backend["ReLULayer"]
     NeuralNetwork = backend["NeuralNetwork"]
     ProblemType = backend["ProblemType"]
 
     validate_pneumonia_image_size(image_size)
-    fc_input_size = train_mnist.compute_fc_input_size(
-        (1, image_size, image_size), DEFAULT_CONV_POOL_SPECS_64
-    )
 
     layers = [
         ConvolutionalLayer(nb_filters=16, filter_size=5, input_depth=1),
@@ -100,10 +99,14 @@ def build_pneumonia_network(backend, image_size: int = 64, n_classes: int = 2):
         ReLULayer(),
         PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
-        FlattenLayer(),
-        FullyConnectedLayer(input_size=fc_input_size, output_size=128),
+        ConvolutionalLayer(nb_filters=128, filter_size=3, input_depth=64),
         ReLULayer(),
-        FullyConnectedLayer(input_size=128, output_size=n_classes),
+        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+
+        GlobalAveragePoolingLayer(),
+        FullyConnectedLayer(input_size=128, output_size=64),
+        ReLULayer(),
+        FullyConnectedLayer(input_size=64, output_size=n_classes),
     ]
 
     # output=2 + softmax (MULTI_CLASS) = equivalent binaire mais code plus
@@ -131,8 +134,18 @@ def _default_augmentations(augment: bool) -> list:
     ]
 
 
-def _resolve_dataset_root(split: str) -> Path:
+def _resolve_dataset_root(split: str, dataset_root: str | Path | None = None) -> Path:
     """Trouve data/chest_xray ou data/chest_Xray (les deux orthographes acceptees)."""
+    if dataset_root is not None:
+        candidate = Path(dataset_root)
+        if not candidate.is_absolute():
+            candidate = _REPO_ROOT / candidate
+        split_candidate = candidate / split
+        if split_candidate.exists():
+            return split_candidate
+        raise FileNotFoundError(
+            f"Dataset introuvable pour le split '{split}' dans {candidate}"
+        )
     for name in ("chest_Xray", "chest_xray"):
         candidate = _REPO_ROOT / "data" / name / split
         if candidate.exists():
@@ -153,6 +166,7 @@ def load_pneumonia_split(
     seed: int = 42,
     verbose: bool = True,
     progress_callback: ProgressCallback | None = None,
+    dataset_root: str | Path | None = None,
 ):
     """Charge un split pneumonie pret a etre passe au CNN.
 
@@ -162,7 +176,7 @@ def load_pneumonia_split(
             y_onehot  = list de vecteurs one-hot de longueur n_classes
             y_raw     = list d'entiers (utile pour evaluate_accuracy)
     """
-    root = _resolve_dataset_root(split)
+    root = _resolve_dataset_root(split, dataset_root)
 
     # Augmentations par defaut pour le mode --augment
     augmentations = _default_augmentations(augment)
@@ -258,6 +272,7 @@ def load_pneumonia_train_val(
     seed: int = 42,
     verbose: bool = True,
     progress_callback: ProgressCallback | None = None,
+    dataset_root: str | Path | None = None,
 ):
     """Charge `train/` en sous-ensembles train et validation stratifies.
 
@@ -265,7 +280,7 @@ def load_pneumonia_train_val(
     de donnees vers la validation. L'augmentation et le balancing ne
     s'appliquent qu'au sous-ensemble d'entrainement.
     """
-    root = _resolve_dataset_root("train")
+    root = _resolve_dataset_root("train", dataset_root)
 
     index_ds = PneumoniaDataset(
         root=root,

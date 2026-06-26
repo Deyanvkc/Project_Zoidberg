@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { BarChart3, ClipboardList, Cpu, FolderTree, Layers3, Sparkles } from "lucide-react";
+import { BarChart3, Cpu, Database, FolderTree, Layers3, Sparkles } from "lucide-react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
 
 import { Badge } from "@/shared/ui/badge";
@@ -7,14 +7,14 @@ import { TrainingPage } from "@/pages/training-page";
 import { EvaluationPage } from "@/pages/evaluation-page";
 import { DrawingPage } from "@/pages/drawing-page";
 import { CheckpointsPage } from "@/pages/checkpoints-page";
-import { ProjectPipelinePage } from "@/pages/project-pipeline-page";
 import { ResultsPage } from "@/pages/results-page";
+import { DataPrepPage } from "@/pages/data-prep-page";
 
 const DEFAULT_MODEL_PATH = "checkpoints/mnist_cnn";
 const MODEL_PATH_STORAGE_KEY = "mnist-dashboard:model-path";
 
 const NAV_ITEMS = [
-    { to: "/pipeline", label: "Pipeline Projet", Icon: ClipboardList },
+    { to: "/data", label: "Donnees", Icon: Database },
     { to: "/results", label: "Résultats", Icon: BarChart3 },
     { to: "/training", label: "Entraînement", Icon: Cpu },
     { to: "/evaluation", label: "Évaluation", Icon: Layers3 },
@@ -83,8 +83,8 @@ export function App() {
                     </nav>
 
                     <Routes>
-                        <Route path="/" element={<Navigate to="/pipeline" replace />} />
-                        <Route path="/pipeline" element={<ProjectPipelinePage />} />
+                        <Route path="/" element={<Navigate to="/data" replace />} />
+                        <Route path="/data" element={<DataPrepPage />} />
                         <Route path="/results" element={<ResultsPage />} />
                         <Route
                             path="/training"

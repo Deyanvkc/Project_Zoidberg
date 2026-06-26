@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import csv
 import json
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,25 +8,43 @@ from fastapi.responses import StreamingResponse
 
 from .schemas import (
     CheckpointsResponse,
+    DataPreparationPresetRequest,
     EvaluateRequest,
     EvaluateResponse,
-    JobControlResponse,
-    JobStartRequest,
-    JobState,
     NetworkInfoRequest,
     NetworkInfoResponse,
     PredictRequest,
     PredictResponse,
+    PreparedDatasetCreateRequest,
+    RenameRequest,
     TrainControlResponse,
     TrainStartRequest,
     TrainState,
+    TrainingPresetRequest,
+)
+from .services.dataset_prep_service import (
+    available_mutations,
+    create_prepared_dataset,
+    delete_preparation_preset,
+    delete_prepared_dataset,
+    get_preparation_progress,
+    inspect_pneumonia_dataset,
+    list_preparation_presets,
+    list_prepared_datasets,
+    model_blueprint,
+    rename_preparation_preset,
+    rename_prepared_dataset,
+    save_preparation_preset,
 )
 from .services.mnist_service import evaluate_saved_model, get_network_info, list_checkpoints, predict_drawn_digit
-from .services.project_job_manager import ProjectJobManager
 from .services.training_manager import TrainingManager
-
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from .services.training_registry_service import (
+    delete_training_preset,
+    delete_training_result,
+    list_training_presets,
+    list_training_results,
+    save_training_preset,
+)
 
 app = FastAPI(
     title="MNIST Dashboard API",
@@ -44,7 +60,6 @@ app.add_middleware(
 )
 
 manager = TrainingManager()
-project_jobs = ProjectJobManager()
 
 
 @app.get("/api/health")
@@ -107,87 +122,119 @@ def stream_training_events(last_event_id: int = Query(default=0, ge=0)):
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
-
-@app.get("/api/jobs/state", response_model=JobState)
-def get_job_state() -> dict:
-    return project_jobs.get_state()
-
-
-@app.post("/api/jobs/start", response_model=JobControlResponse)
-def start_job(payload: JobStartRequest) -> dict:
+@app.get("/api/data/pneumonia/inspect")
+def inspect_data() -> dict:
     try:
-        state = project_jobs.start(payload.model_dump())
-    except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except Exception as exc:
+        return inspect_pneumonia_dataset()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/data/mutations")
+def get_mutations() -> dict:
+    return {"items": available_mutations()}
+
+
+@app.get("/api/data/prepared")
+def get_prepared_datasets() -> dict:
+    return {"items": list_prepared_datasets()}
+
+
+@app.get("/api/data/prepared/progress")
+def get_prepared_progress() -> dict:
+    return get_preparation_progress()
+
+
+@app.get("/api/data/preparation-presets")
+def get_preparation_presets() -> dict:
+    return {"items": list_preparation_presets()}
+
+
+@app.post("/api/data/preparation-presets")
+def post_preparation_preset(payload: DataPreparationPresetRequest) -> dict:
+    return {"item": save_preparation_preset(payload.model_dump())}
+
+
+@app.patch("/api/data/preparation-presets/{preset_id}")
+def patch_preparation_preset(preset_id: str, payload: RenameRequest) -> dict:
+    try:
+        item = rename_preparation_preset(preset_id, payload.name)
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"ok": True, "detail": "Job lancé.", "state": state}
+    if item is None:
+        raise HTTPException(status_code=404, detail="Preset introuvable.")
+    return {"item": item}
 
 
-@app.post("/api/jobs/stop", response_model=JobControlResponse)
-def stop_job() -> dict:
+@app.delete("/api/data/preparation-presets/{preset_id}")
+def delete_data_preset(preset_id: str) -> dict:
+    if not delete_preparation_preset(preset_id):
+        raise HTTPException(status_code=404, detail="Preset introuvable.")
+    return {"ok": True}
+
+
+@app.post("/api/data/prepared")
+def post_prepared_dataset(payload: PreparedDatasetCreateRequest) -> dict:
     try:
-        state = project_jobs.stop()
-    except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {"ok": True, "detail": "Arrêt demandé.", "state": state}
+        return {"item": create_prepared_dataset(payload.model_dump())}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@app.get("/api/jobs/events")
-def stream_job_events(last_event_id: int = Query(default=0, ge=0)):
-    def event_stream():
-        cursor = int(last_event_id)
-        yield "retry: 2000\n\n"
-        while True:
-            events = project_jobs.wait_for_events(cursor, timeout=15.0)
-            if not events:
-                yield "event: ping\ndata: {}\n\n"
-                continue
-            for event in events:
-                cursor = int(event["id"])
-                payload = json.dumps(event, separators=(",", ":"))
-                yield f"id: {cursor}\n"
-                yield f"event: {event['type']}\n"
-                yield f"data: {payload}\n\n"
-
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+@app.delete("/api/data/prepared/{dataset_id}")
+def delete_prepared(dataset_id: str) -> dict:
+    if not delete_prepared_dataset(dataset_id):
+        raise HTTPException(status_code=404, detail="Préparation introuvable.")
+    return {"ok": True}
 
 
-def _load_json_artifact(path: Path):
-    if not path.exists():
-        return None
-    with path.open(encoding="utf-8") as f:
-        return json.load(f)
+@app.patch("/api/data/prepared/{dataset_id}")
+def patch_prepared(dataset_id: str, payload: RenameRequest) -> dict:
+    try:
+        item = rename_prepared_dataset(dataset_id, payload.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="Préparation introuvable.")
+    return {"item": item}
 
 
-@app.get("/api/project/status")
-def get_project_status() -> dict:
-    payload = _load_json_artifact(REPO_ROOT / "report" / "project_status.json")
-    if payload is None:
-        return {
-            "created_at": None,
-            "summary": {"ok": 0, "total": 0, "percent": 0},
-            "items": [],
-            "augmentation_policy": {},
-            "missing": True,
-        }
-    return payload
+@app.get("/api/models/blueprint")
+def get_model_blueprint(
+    algorithm: str = Query(default="cnn"),
+    image_size: int = Query(default=64, ge=24),
+    n_classes: int = Query(default=2, ge=2, le=3),
+) -> dict:
+    return model_blueprint(algorithm=algorithm, image_size=image_size, n_classes=n_classes)
 
 
-@app.get("/api/project/results")
-def get_project_results() -> dict:
-    runs = []
-    runs_path = REPO_ROOT / "experiments" / "runs.csv"
-    if runs_path.exists():
-        with runs_path.open(encoding="utf-8") as f:
-            runs = list(csv.DictReader(f))
-    return {
-        "runs": runs[-50:],
-        "cv_results": _load_json_artifact(REPO_ROOT / "report" / "cv_results.json"),
-        "simple_split_results": _load_json_artifact(REPO_ROOT / "report" / "simple_split_results.json"),
-        "final_evaluation": _load_json_artifact(REPO_ROOT / "report" / "final_evaluation.json"),
-        "project_status": _load_json_artifact(REPO_ROOT / "report" / "project_status.json"),
-    }
+@app.get("/api/training/presets")
+def get_training_presets() -> dict:
+    return {"items": list_training_presets()}
+
+
+@app.post("/api/training/presets")
+def post_training_preset(payload: TrainingPresetRequest) -> dict:
+    return {"item": save_training_preset(payload.model_dump())}
+
+
+@app.delete("/api/training/presets/{preset_id}")
+def delete_preset(preset_id: str) -> dict:
+    if not delete_training_preset(preset_id):
+        raise HTTPException(status_code=404, detail="Preset introuvable.")
+    return {"ok": True}
+
+
+@app.get("/api/training/results")
+def get_training_results() -> dict:
+    return {"items": list_training_results()}
+
+
+@app.delete("/api/training/results/{result_id}")
+def delete_result(result_id: str, delete_model: bool = Query(default=False)) -> dict:
+    if not delete_training_result(result_id, delete_model=delete_model):
+        raise HTTPException(status_code=404, detail="Resultat introuvable.")
+    return {"ok": True}
 
 
 @app.get("/api/checkpoints", response_model=CheckpointsResponse)

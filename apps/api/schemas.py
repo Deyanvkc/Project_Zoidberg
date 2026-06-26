@@ -34,6 +34,38 @@ class TrainStartRequest(BaseModel):
     pneumonia_image_size: int = Field(default=64, ge=24)
     # 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRAL vs BACTERIAL
     pneumonia_n_classes: Literal[2, 3] = 2
+    prepared_dataset_id: str | None = None
+
+
+class TrainingPresetRequest(BaseModel):
+    id: str | None = None
+    name: str = "Preset entrainement"
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class RenameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class DataPreparationPresetRequest(BaseModel):
+    id: str | None = None
+    name: str = "Preset preparation"
+    resize: dict[str, Any] = Field(default_factory=dict)
+    mutations: list[dict[str, Any]] = Field(default_factory=list)
+    class_targets: dict[str, int | None] = Field(default_factory=dict)
+    balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
+    n_classes: Literal[2, 3] = 2
+    seed: int = 42
+
+
+class PreparedDatasetCreateRequest(BaseModel):
+    name: str = "Préparation pneumonia"
+    resize: dict[str, Any] = Field(default_factory=dict)
+    mutations: list[dict[str, Any]] = Field(default_factory=list)
+    class_targets: dict[str, int | None] = Field(default_factory=dict)
+    balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
+    n_classes: Literal[2, 3] = 2
+    seed: int = 42
 
 
 class TrainState(BaseModel):
@@ -183,66 +215,3 @@ class EventEnvelope(BaseModel):
     state: TrainState
 
 
-JobKind = Literal[
-    "train_baseline",
-    "train_mlp",
-    "train_cnn",
-    "train_som",
-    "run_cross_validation",
-    "run_simple_split_comparison",
-    "run_final_evaluation",
-    "generate_report",
-    "refresh_project_status",
-]
-JobPreset = Literal["demo", "rapide", "complet"]
-JobStatus = Literal["idle", "running", "completed", "stopped", "error"]
-
-
-class JobStartRequest(BaseModel):
-    kind: JobKind
-    preset: JobPreset = "demo"
-    settings: dict[str, Any] = Field(default_factory=dict)
-    output_path: str | None = None
-
-
-class JobArtifact(BaseModel):
-    label: str
-    path: str
-    exists: bool
-
-
-class ProgressStep(BaseModel):
-    id: str
-    label: str
-    status: Literal["pending", "running", "completed", "error", "stopped"]
-    detail: str | None = None
-    progress_pct: int | None = None
-
-
-class JobState(BaseModel):
-    status: JobStatus
-    kind: JobKind | None = None
-    preset: JobPreset | None = None
-    progress_pct: int = 0
-    started_at: datetime | None = None
-    updated_at: datetime
-    logs: list[str] = Field(default_factory=list)
-    artifacts: list[JobArtifact] = Field(default_factory=list)
-    steps: list[ProgressStep] = Field(default_factory=list)
-    metrics_summary: dict[str, Any] = Field(default_factory=dict)
-    error: str | None = None
-
-
-class JobControlResponse(BaseModel):
-    ok: bool
-    detail: str
-    state: JobState
-
-
-class JobEventEnvelope(BaseModel):
-    id: int
-    type: str
-    timestamp: datetime
-    message: str
-    data: dict[str, Any]
-    state: JobState

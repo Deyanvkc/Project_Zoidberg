@@ -1,0 +1,181 @@
+{
+  "k": 2,
+  "seed": 42,
+  "split_policy": "stratified_kfold_on_train_only",
+  "official_test_reserved": true,
+  "official_test_path": "data/chest_xray/test",
+  "n_samples": 80,
+  "approaches": {
+    "LR (binaire)": {
+      "per_fold_scalars": [
+        {
+          "accuracy": 0.8,
+          "macro_precision": 0.803030303030303,
+          "macro_recall": 0.8,
+          "macro_f1": 0.7994987468671679,
+          "weighted_precision": 0.8030303030303031,
+          "weighted_recall": 0.8,
+          "weighted_f1": 0.7994987468671678,
+          "recall_pneumonia": 0.75,
+          "roc_auc": 0.8374999999999999,
+          "average_precision": 0.8320298435236516,
+          "duration_sec": 0.6887965999994776,
+          "fold": 0
+        },
+        {
+          "accuracy": 0.925,
+          "macro_precision": 0.9347826086956521,
+          "macro_recall": 0.925,
+          "macro_f1": 0.9245757385292268,
+          "weighted_precision": 0.9347826086956521,
+          "weighted_recall": 0.925,
+          "weighted_f1": 0.9245757385292268,
+          "recall_pneumonia": 0.85,
+          "roc_auc": 0.9824999999999999,
+          "average_precision": 0.9852380952380952,
+          "duration_sec": 0.672111899999436,
+          "fold": 1
+        }
+      ],
+      "aggregated": {
+        "accuracy_mean": 0.8625,
+        "accuracy_std": 0.08838834764831845,
+        "macro_precision_mean": 0.8689064558629775,
+        "macro_precision_std": 0.09316294877293115,
+        "macro_recall_mean": 0.8625,
+        "macro_recall_std": 0.08838834764831845,
+        "macro_f1_mean": 0.8620372426981974,
+        "macro_f1_std": 0.0884427889746551,
+        "weighted_precision_mean": 0.8689064558629775,
+        "weighted_precision_std": 0.09316294877293108,
+        "weighted_recall_mean": 0.8625,
+        "weighted_recall_std": 0.08838834764831845,
+        "weighted_f1_mean": 0.8620372426981973,
+        "weighted_f1_std": 0.08844278897465517,
+        "recall_pneumonia_mean": 0.8,
+        "recall_pneumonia_std": 0.07071067811865474,
+        "roc_auc_mean": 0.9099999999999999,
+        "roc_auc_std": 0.1025304832720494,
+        "average_precision_mean": 0.9086339693808734,
+        "average_precision_std": 0.10833459372101858,
+        "duration_sec_mean": 0.6804542499994568,
+        "duration_sec_std": 0.011797864512092627
+      },
+      "total_duration_sec": 1.388978799997858
+    },
+    "MLP-16 (binaire, sigmoid)": {
+      "per_fold_scalars": [
+        {
+          "accuracy": 0.75,
+          "macro_precision": 0.7604166666666667,
+          "macro_recall": 0.75,
+          "macro_f1": 0.7474747474747475,
+          "weighted_precision": 0.7604166666666667,
+          "weighted_recall": 0.75,
+          "weighted_f1": 0.7474747474747475,
+          "recall_pneumonia": 0.85,
+          "roc_auc": 0.8200000000000001,
+          "average_precision": 0.8418068639721785,
+          "duration_sec": 16.205314899998484,
+          "fold": 0
+        },
+        {
+          "accuracy": 0.85,
+          "macro_precision": 0.8846153846153846,
+          "macro_recall": 0.85,
+          "macro_f1": 0.8465473145780051,
+          "weighted_precision": 0.8846153846153847,
+          "weighted_recall": 0.85,
+          "weighted_f1": 0.8465473145780052,
+          "recall_pneumonia": 0.7,
+          "roc_auc": 0.9475,
+          "average_precision": 0.96346037507562,
+          "duration_sec": 15.9514448000009,
+          "fold": 1
+        }
+      ],
+      "aggregated": {
+        "accuracy_mean": 0.8,
+        "accuracy_std": 0.07071067811865474,
+        "macro_precision_mean": 0.8225160256410257,
+        "macro_precision_std": 0.08782175567621377,
+        "macro_recall_mean": 0.8,
+        "macro_recall_std": 0.07071067811865474,
+        "macro_f1_mean": 0.7970110310263763,
+        "macro_f1_std": 0.07005488402827274,
+        "weighted_precision_mean": 0.8225160256410258,
+        "weighted_precision_std": 0.08782175567621384,
+        "weighted_recall_mean": 0.8,
+        "weighted_recall_std": 0.07071067811865474,
+        "weighted_f1_mean": 0.7970110310263764,
+        "weighted_f1_std": 0.07005488402827281,
+        "recall_pneumonia_mean": 0.7749999999999999,
+        "recall_pneumonia_std": 0.10606601717798214,
+        "roc_auc_mean": 0.88375,
+        "roc_auc_std": 0.09015611460128477,
+        "average_precision_mean": 0.9026336195238993,
+        "average_precision_std": 0.08602202265639641,
+        "duration_sec_mean": 16.078379849999692,
+        "duration_sec_std": 0.1795132692487989
+      },
+      "total_duration_sec": 32.65133910000077
+    },
+    "MLP-32 (binaire, sigmoid)": {
+      "per_fold_scalars": [
+        {
+          "accuracy": 0.8,
+          "macro_precision": 0.8125,
+          "macro_recall": 0.8,
+          "macro_f1": 0.797979797979798,
+          "weighted_precision": 0.8125,
+          "weighted_recall": 0.8,
+          "weighted_f1": 0.7979797979797979,
+          "recall_pneumonia": 0.7,
+          "roc_auc": 0.8275,
+          "average_precision": 0.7969859161770927,
+          "duration_sec": 32.17592929999955,
+          "fold": 0
+        },
+        {
+          "accuracy": 0.825,
+          "macro_precision": 0.8703703703703703,
+          "macro_recall": 0.825,
+          "macro_f1": 0.819471308833011,
+          "weighted_precision": 0.8703703703703702,
+          "weighted_recall": 0.825,
+          "weighted_f1": 0.819471308833011,
+          "recall_pneumonia": 1.0,
+          "roc_auc": 0.99,
+          "average_precision": 0.9909782608695653,
+          "duration_sec": 32.556556999999884,
+          "fold": 1
+        }
+      ],
+      "aggregated": {
+        "accuracy_mean": 0.8125,
+        "accuracy_std": 0.017677669529663625,
+        "macro_precision_mean": 0.8414351851851851,
+        "macro_precision_std": 0.04092053131866593,
+        "macro_recall_mean": 0.8125,
+        "macro_recall_std": 0.017677669529663625,
+        "macro_f1_mean": 0.8087255534064045,
+        "macro_f1_std": 0.01519679306225119,
+        "weighted_precision_mean": 0.8414351851851851,
+        "weighted_precision_std": 0.040920531318665854,
+        "weighted_recall_mean": 0.8125,
+        "weighted_recall_std": 0.017677669529663625,
+        "weighted_f1_mean": 0.8087255534064044,
+        "weighted_f1_std": 0.015196793062251268,
+        "recall_pneumonia_mean": 0.85,
+        "recall_pneumonia_std": 0.21213203435596428,
+        "roc_auc_mean": 0.90875,
+        "roc_auc_std": 0.11490485194281395,
+        "average_precision_mean": 0.8939820885233289,
+        "average_precision_std": 0.13717330243032555,
+        "duration_sec_mean": 32.36624314999972,
+        "duration_sec_std": 0.2691444277776736
+      },
+      "total_duration_sec": 65.70576499999879
+    }
+  }
+}

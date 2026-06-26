@@ -23,6 +23,7 @@ Usage :
 from __future__ import annotations
 
 import sys
+import os
 from pathlib import Path
 
 import numpy as np
@@ -32,20 +33,56 @@ if str(_CNN_ROOT) not in sys.path:
     sys.path.insert(0, str(_CNN_ROOT))
 
 
+def _add_cuda_dll_directories() -> None:
+    """Make CUDA DLL lookup explicit on Windows before CuPy loads cuBLAS."""
+    if os.name != "nt":
+        return
+    candidates: list[Path] = []
+    cuda_path = os.environ.get("CUDA_PATH")
+    if cuda_path:
+        candidates.append(Path(cuda_path) / "bin")
+    candidates.extend([
+        Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin"),
+        Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.7\bin"),
+        Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6\bin"),
+        Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.5\bin"),
+        Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.4\bin"),
+    ])
+    for path in candidates:
+        if path.exists():
+            os.add_dll_directory(str(path))
+
+
 def get_xp(device: str):
     """Retourne le module tableau : numpy (cpu) ou cupy (gpu).
 
-    Si ``device="gpu"`` mais que CuPy n'est pas installé, on retombe sur numpy
-    (CPU) avec un avertissement plutôt que de planter.
+    Si ``device="gpu"``, CuPy/CUDA doit être réellement disponible. On refuse
+    le repli silencieux sur CPU pour éviter qu'un run annoncé GPU consomme toute
+    la RAM/CPU sans utiliser la carte dédiée.
     """
     if device == "gpu":
         try:
+            _add_cuda_dll_directories()
             import cupy as cp  # import paresseux, seulement si demandé
+            count = cp.cuda.runtime.getDeviceCount()
+            if count <= 0:
+                raise RuntimeError("CuPy est installé mais aucun périphérique CUDA n'est détecté.")
+            # Force allocation + cuBLAS matmul so driver/runtime/DLL errors fail before training.
+            a = cp.zeros((2, 2), dtype="float32")
+            b = cp.zeros((2, 2), dtype="float32")
+            _ = cp.matmul(a, b)
+            cp.cuda.Stream.null.synchronize()
             return cp
-        except ImportError:
-            print("[fast] CuPy absent — repli sur CPU. "
-                  "Installer le GPU : pip install cupy-cuda12x[ctk]")
-            return np
+        except ImportError as exc:
+            raise RuntimeError(
+                "Backend GPU demandé, mais CuPy n'est pas installé. "
+                f"Python utilisé: {sys.executable}. "
+                "Installe cupy-cuda12x dans ce même environnement ou choisis le backend NumPy/Python."
+            ) from exc
+        except Exception as exc:
+            raise RuntimeError(
+                f"Backend GPU demandé, mais CUDA/CuPy n'est pas utilisable avec Python {sys.executable} : {exc}"
+            ) from exc
     return np
 
 
@@ -238,6 +275,30 @@ class FlattenLayer:
         return cls(xp=xp)
 
 
+class GlobalAveragePoolingLayer:
+    def __init__(self, xp=np):
+        self.xp = xp
+
+    def forward(self, X):  # (N, C, H, W)
+        self.input_shape = X.shape
+        return X.mean(axis=(2, 3))
+
+    def backward(self, dO):  # (N, C)
+        xp = self.xp
+        N, C, H, W = self.input_shape
+        return xp.ones((N, C, H, W), dtype=DT) * dO[:, :, None, None] / (H * W)
+
+    def update(self, lr):
+        pass
+
+    def get_config(self):
+        return {}
+
+    @classmethod
+    def from_config(cls, cfg, xp=np):
+        return cls(xp=xp)
+
+
 class ReLULayer:
     def __init__(self, xp=np):
         self.xp = xp
@@ -299,6 +360,7 @@ _LAYER_TYPES = {
     "ConvolutionalLayer": ConvolutionalLayer,
     "PoolingLayer": PoolingLayer,
     "FlattenLayer": FlattenLayer,
+    "GlobalAveragePoolingLayer": GlobalAveragePoolingLayer,
     "ReLULayer": ReLULayer,
     "FullyConnectedLayer": FullyConnectedLayer,
 }
@@ -432,15 +494,6 @@ class FastConvNet:
 def build_fast_pneumonia_net(image_size=64, n_classes=2, device="cpu"):
     """Même architecture que scripts/train_cnn.py, version batchée."""
     xp = get_xp(device)
-    # Tailles FC : 64 -> conv5 -> 60 -> pool2 -> 30 -> conv3 -> 28 -> pool2 ->
-    # 14 -> conv3 -> 12 -> pool2 -> 6 ; 64 filtres * 6 * 6 = 2304 (pour 64x64).
-    def out_after(sz):
-        sz = sz - 5 + 1; sz //= 2
-        sz = sz - 3 + 1; sz //= 2
-        sz = sz - 3 + 1; sz //= 2
-        return sz
-    side = out_after(image_size)
-    fc_in = 64 * side * side
     layers = [
         ConvolutionalLayer(16, 5, 1, xp=xp), ReLULayer(xp=xp),
         PoolingLayer(2, 2, "max", False, xp=xp),
@@ -448,8 +501,10 @@ def build_fast_pneumonia_net(image_size=64, n_classes=2, device="cpu"):
         PoolingLayer(2, 2, "max", False, xp=xp),
         ConvolutionalLayer(64, 3, 32, xp=xp), ReLULayer(xp=xp),
         PoolingLayer(2, 2, "max", False, xp=xp),
-        FlattenLayer(xp=xp),
-        FullyConnectedLayer(fc_in, 128, xp=xp), ReLULayer(xp=xp),
-        FullyConnectedLayer(128, n_classes, xp=xp),
+        ConvolutionalLayer(128, 3, 64, xp=xp), ReLULayer(xp=xp),
+        PoolingLayer(2, 2, "max", False, xp=xp),
+        GlobalAveragePoolingLayer(xp=xp),
+        FullyConnectedLayer(128, 64, xp=xp), ReLULayer(xp=xp),
+        FullyConnectedLayer(64, n_classes, xp=xp),
     ]
     return FastConvNet(layers, n_classes=n_classes, device=device)

@@ -28,6 +28,43 @@ export interface StartTrainingPayload {
     pneumonia_image_size: number;
     /** 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRALE vs BACTÉRIENNE (backend gpu) */
     pneumonia_n_classes: 2 | 3;
+    prepared_dataset_id: string | null;
+}
+
+export interface TrainingPreset {
+    id: string;
+    name: string;
+    created_at: string;
+    updated_at: string;
+    settings: Partial<StartTrainingPayload>;
+}
+
+export interface TrainingResult {
+    id: string;
+    created_at: string;
+    name: string;
+    algorithm: string;
+    backend?: string;
+    dataset?: string;
+    prepared_dataset_id?: string | null;
+    image_size?: number;
+    n_classes?: number;
+    epochs?: number;
+    batch_size?: number;
+    learning_rate?: number;
+    save_path?: string;
+    status?: string;
+    best_accuracy?: number | null;
+    final_accuracy?: number | null;
+    final_loss?: number | null;
+    duration_sec?: number | null;
+    stats_path?: string | null;
+    curve_path?: string | null;
+    artifacts?: {
+        stats?: string;
+        curves?: string;
+    };
+    settings?: Record<string, unknown>;
 }
 
 export function getTrainingState() {
@@ -47,4 +84,27 @@ export function pauseTraining() {
 
 export function stopTraining() {
     return apiFetch<TrainControlResponse>("/api/train/stop", { method: "POST" });
+}
+
+export function getTrainingPresets() {
+    return apiFetch<{ items: TrainingPreset[] }>("/api/training/presets");
+}
+
+export function saveTrainingPreset(name: string, settings: Partial<StartTrainingPayload>, id?: string | null) {
+    return apiFetch<{ item: TrainingPreset }>("/api/training/presets", {
+        method: "POST",
+        body: JSON.stringify({ id, name, settings }),
+    });
+}
+
+export function deleteTrainingPreset(id: string) {
+    return apiFetch<{ ok: boolean }>(`/api/training/presets/${id}`, { method: "DELETE" });
+}
+
+export function getTrainingResults() {
+    return apiFetch<{ items: TrainingResult[] }>("/api/training/results");
+}
+
+export function deleteTrainingResult(id: string, deleteModel = false) {
+    return apiFetch<{ ok: boolean }>(`/api/training/results/${id}?delete_model=${deleteModel ? "true" : "false"}`, { method: "DELETE" });
 }

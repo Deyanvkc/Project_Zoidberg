@@ -7795,7 +7795,7 @@ a.anchor-link {
 </style>
 <!-- End of mermaid configuration --></head>
 <body class="jp-Notebook" data-jp-theme-light="true" data-jp-theme-name="JupyterLab Light">
-<main><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=6a19a9ce">
+<main><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=557c5282">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7842,7 +7842,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=93e8d3f7">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6b1ffaf7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7853,11 +7853,17 @@ a.anchor-link {
 <p><strong>Approches comparees</strong> : regression logistique, MLP, CNN, CNN 3 classes, cascade hierarchique, et SOM exploratoire.</p>
 <p><strong>Decision metrique</strong> : choisir le modele avec un fort recall PNEUMONIA, puis verifier macro F1, ROC-AUC, Average Precision et matrice de confusion. Le raisonnement complet est dans <code>docs/METRICS.md</code>.</p>
 <p><strong>Reproductibilite</strong> : chaque resultat final doit pointer vers une ligne <code>experiments/runs.csv</code>, un checkpoint et les hyperparametres listes dans <code>docs/REPRODUCIBILITY.md</code>.</p>
+<h2 id="Questions-traitees">Questions traitees<a class="anchor-link" href="#Questions-traitees">¶</a></h2><ol>
+<li>Les methodes from-scratch distinguent-elles correctement NORMAL et PNEUMONIA ?</li>
+<li>La validation croisee donne-t-elle les memes conclusions qu'un simple split train/test ?</li>
+<li>Les sous-types VIRUS et BACTERIA modifient-ils les choix de preparation et d'evaluation ?</li>
+<li>Quel compromis precision / rappel / cout de calcul justifie le modele final ?</li>
+</ol>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=42fff07e">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f7c9b6cc">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7868,7 +7874,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=40c87926">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=556aad69">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7909,7 +7915,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=918fdde9">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=4488c822">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7923,7 +7929,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=13245102">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=791e6f28">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7937,7 +7943,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=81d438c1">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=7e2ad63c">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7952,7 +7958,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=e1f40c53">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=36a9ea9f">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7960,7 +7966,7 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="3.-Methodologie">3. Methodologie<a class="anchor-link" href="#3.-Methodologie">¶</a></h2><ul>
 <li>Preprocessing : niveaux de gris, resize avec conservation du ratio, padding, normalisation /255.</li>
-<li>Augmentation : rotation, translation, zoom, luminosite, contraste, blur, bruit. Pas de miroir.</li>
+<li>Augmentation dashboard : rotation, luminosite, contraste. Pas de miroir, translation, flou ou bruit.</li>
 <li>Balancing : oversample, undersample ou class weights sur train seulement.</li>
 <li>Validation : train/validation/test + K-fold stratifie.</li>
 <li>Metrics : recall, precision, F1, ROC-AUC, Average Precision, confusion matrix.</li>
@@ -7968,7 +7974,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=3e2b4198">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=5e7465e4">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7982,7 +7988,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=c46decca">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d5a3a81b">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7997,7 +8003,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f7965176">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cbf9a0e7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8015,17 +8021,47 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=8187745e">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=54b7c735">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="5.-Resultats-et-artefacts-partages">5. Resultats et artefacts partages<a class="anchor-link" href="#5.-Resultats-et-artefacts-partages">¶</a></h2><p>Les resultats ci-dessous proviennent des memes artefacts que le dashboard : <code>experiments/runs.csv</code>, <code>report/simple_split_results.json</code>, <code>report/cv_results.json</code> et <code>report/final_evaluation.json</code>. Cette regle evite d'avoir des chiffres differents entre la demo, les notebooks et le rapport.</p>
+<h2 id="5.-Resultats-et-artefacts-partages">5. Resultats et artefacts partages<a class="anchor-link" href="#5.-Resultats-et-artefacts-partages">¶</a></h2><p>Les resultats ci-dessous proviennent des memes artefacts que le dashboard : <code>experiments/runs.csv</code>, <code>report/simple_split_results.json</code>, <code>report/cv_results.json</code>, <code>report/final_evaluation.json</code> et <code>report/comparison_matrix.csv</code>. Cette regle evite d'avoir des chiffres differents entre la demo, les notebooks et le rapport.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=9df666f8">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=80fd2e60">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-python"><pre><span></span><span class="n">matrix</span> <span class="o">=</span> <span class="n">load_json</span><span class="p">(</span><span class="s1">'report/comparison_matrix.json'</span><span class="p">)</span>
+<span class="n">rows</span> <span class="o">=</span> <span class="n">matrix</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'rows'</span><span class="p">,</span> <span class="p">[])</span> <span class="k">if</span> <span class="n">matrix</span> <span class="k">else</span> <span class="p">[]</span>
+<span class="n">md_table</span><span class="p">(</span><span class="n">rows</span><span class="p">[:</span><span class="mi">20</span><span class="p">],</span> <span class="p">[</span>
+    <span class="p">(</span><span class="s1">'protocol'</span><span class="p">,</span> <span class="s1">'Protocole'</span><span class="p">),</span>
+    <span class="p">(</span><span class="s1">'algorithm'</span><span class="p">,</span> <span class="s1">'Algorithme'</span><span class="p">),</span>
+    <span class="p">(</span><span class="s1">'accuracy'</span><span class="p">,</span> <span class="s1">'Accuracy'</span><span class="p">),</span>
+    <span class="p">(</span><span class="s1">'recall_pneumonia'</span><span class="p">,</span> <span class="s1">'Recall pneumonie'</span><span class="p">),</span>
+    <span class="p">(</span><span class="s1">'f1_macro'</span><span class="p">,</span> <span class="s1">'F1 macro'</span><span class="p">),</span>
+    <span class="p">(</span><span class="s1">'roc_auc'</span><span class="p">,</span> <span class="s1">'ROC-AUC'</span><span class="p">),</span>
+    <span class="p">(</span><span class="s1">'model_path'</span><span class="p">,</span> <span class="s1">'Modele'</span><span class="p">),</span>
+<span class="p">])</span>
+<span class="k">if</span> <span class="n">matrix</span> <span class="ow">and</span> <span class="n">matrix</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'summary'</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'best_candidate'</span><span class="p">):</span>
+    <span class="n">display</span><span class="p">(</span><span class="n">Markdown</span><span class="p">(</span><span class="s1">'**Candidat selectionnable selon la regle metier :**'</span><span class="p">))</span>
+    <span class="n">md_table</span><span class="p">([</span><span class="n">matrix</span><span class="p">[</span><span class="s1">'summary'</span><span class="p">][</span><span class="s1">'best_candidate'</span><span class="p">]],</span> <span class="p">[</span>
+        <span class="p">(</span><span class="s1">'protocol'</span><span class="p">,</span> <span class="s1">'Protocole'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'algorithm'</span><span class="p">,</span> <span class="s1">'Algorithme'</span><span class="p">),</span>
+        <span class="p">(</span><span class="s1">'recall_pneumonia'</span><span class="p">,</span> <span class="s1">'Recall'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'f1_macro'</span><span class="p">,</span> <span class="s1">'F1 macro'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'accuracy'</span><span class="p">,</span> <span class="s1">'Accuracy'</span><span class="p">)</span>
+    <span class="p">])</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=a66644ab">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8047,7 +8083,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=33c789be">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=34c68f1d">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8081,7 +8117,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=53ad0331">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=b85b83a9">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8095,7 +8131,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=f0691cc0">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=e5c03428">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8110,18 +8146,32 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=5bb532aa">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=5d3f15ad">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="6.-Mutations-et-impact-sur-le-dataset">6. Mutations et impact sur le dataset<a class="anchor-link" href="#6.-Mutations-et-impact-sur-le-dataset">¶</a></h2><p>Les mutations sont des augmentations d'images appliquees uniquement au jeu d'entrainement. Elles ne creent pas de nouveaux patients reels : elles exposent le modele a des variations plausibles de position, luminosite, contraste, zoom, flou et bruit. Le jeu de validation et le test officiel restent non augmentes afin de mesurer la generalisation.</p>
-<p>Transformations interdites : miroir horizontal, car il inverse l'asymetrie anatomique du thorax et du coeur ; miroir vertical, car il produit une radiographie medicalement incoherente.</p>
+<h2 id="6.-Mutations-et-impact-sur-le-dataset">6. Mutations et impact sur le dataset<a class="anchor-link" href="#6.-Mutations-et-impact-sur-le-dataset">¶</a></h2><p>Les mutations sont des augmentations d'images appliquees uniquement au jeu d'entrainement. Elles ne creent pas de nouveaux patients reels : elles exposent le modele a des variations plausibles d'exposition, luminosite et contraste. Le jeu de validation et le test officiel restent non augmentes afin de mesurer la generalisation.</p>
+<p>Transformations retirees/interdites : miroir horizontal, car il inverse l'asymetrie anatomique du thorax et du coeur ; miroir vertical, car il produit une radiographie medicalement incoherente ; translation, flou et bruit, car ils peuvent rendre certaines radios moins lisibles ou introduire des artefacts non controles dans ce projet.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=78a82207">
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2986bf90">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Reponses-synthetiques-aux-questions">Reponses synthetiques aux questions<a class="anchor-link" href="#Reponses-synthetiques-aux-questions">¶</a></h2><p><strong>Q1. Detection binaire.</strong> La decision finale doit regarder le recall PNEUMONIA avant l'accuracy : un faux negatif est plus couteux medicalement.</p>
+<p><strong>Q2. Cross-validation vs split simple.</strong> Si les moyennes CV divergent fortement du simple split, on privilegie la conclusion CV pour le choix d'hyperparametres et on garde le test officiel pour l'evaluation finale unique.</p>
+<p><strong>Q3. VIRUS vs BACTERIA.</strong> Les sous-types servent a controler la preparation du train et a analyser les erreurs. En mode binaire, ils restent regroupes dans PNEUMONIA pour l'entrainement, mais les quotas de preparation peuvent rester separes.</p>
+<p><strong>Q4. Choix final.</strong> Le meilleur candidat est celui qui maximise d'abord le recall PNEUMONIA, puis le F1 macro, puis l'accuracy, avec un temps de calcul acceptable et un checkpoint sauvegarde.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=f30cf199">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8141,7 +8191,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=59aa084e">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2d3c77da">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8151,7 +8201,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=53c75c83">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=32631f28">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8165,7 +8215,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d4aab5bc">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=bdf29fc9">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8180,7 +8230,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=8dbed839">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=eaac94cd">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8196,7 +8246,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=26bb11d5">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ed88399b">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>

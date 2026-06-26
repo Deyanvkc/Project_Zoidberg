@@ -14,6 +14,8 @@ from pathlib import Path
 import nbformat as nbf
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 
 def _build_master_notebook(output_path: Path) -> Path:
@@ -71,7 +73,12 @@ def _build_master_notebook(output_path: Path) -> Path:
         "Le raisonnement complet est dans `docs/METRICS.md`.\n\n"
         "**Reproductibilite** : chaque resultat final doit pointer vers une ligne "
         "`experiments/runs.csv`, un checkpoint et les hyperparametres listes dans "
-        "`docs/REPRODUCIBILITY.md`."
+        "`docs/REPRODUCIBILITY.md`.\n\n"
+        "## Questions traitees\n\n"
+        "1. Les methodes from-scratch distinguent-elles correctement NORMAL et PNEUMONIA ?\n"
+        "2. La validation croisee donne-t-elle les memes conclusions qu'un simple split train/test ?\n"
+        "3. Les sous-types VIRUS et BACTERIA modifient-ils les choix de preparation et d'evaluation ?\n"
+        "4. Quel compromis precision / rappel / cout de calcul justifie le modele final ?"
     )
 
     md(
@@ -100,7 +107,7 @@ def _build_master_notebook(output_path: Path) -> Path:
     md(
         "## 3. Methodologie\n\n"
         "- Preprocessing : niveaux de gris, resize avec conservation du ratio, padding, normalisation /255.\n"
-        "- Augmentation : rotation, translation, zoom, luminosite, contraste, blur, bruit. Pas de miroir.\n"
+        "- Augmentation dashboard : rotation, luminosite, contraste. Pas de miroir, translation, flou ou bruit.\n"
         "- Balancing : oversample, undersample ou class weights sur train seulement.\n"
         "- Validation : train/validation/test + K-fold stratifie.\n"
         "- Metrics : recall, precision, F1, ROC-AUC, Average Precision, confusion matrix."
@@ -121,9 +128,22 @@ def _build_master_notebook(output_path: Path) -> Path:
     md(
         "## 5. Resultats et artefacts partages\n\n"
         "Les resultats ci-dessous proviennent des memes artefacts que le dashboard : "
-        "`experiments/runs.csv`, `report/simple_split_results.json`, "
-        "`report/cv_results.json` et `report/final_evaluation.json`. Cette regle "
-        "evite d'avoir des chiffres differents entre la demo, les notebooks et le rapport."
+        "`data/training_registry/results.json` et `report/training_runs/<id>/`. "
+        "Chaque entrainement sauvegarde ses stats et sa courbe pour garder une comparaison "
+        "coherente entre demo, notebooks et rapport."
+    )
+    code(
+        "rows = load_json('data/training_registry/results.json') or []\n"
+        "md_table(rows[:20], [\n"
+        "    ('algorithm', 'Algorithme'),\n"
+        "    ('backend', 'Backend'),\n"
+        "    ('dataset', 'Dataset'),\n"
+        "    ('image_size', 'Image'),\n"
+        "    ('best_accuracy', 'Best accuracy'),\n"
+        "    ('final_loss', 'Loss'),\n"
+        "    ('stats_path', 'Stats'),\n"
+        "    ('curve_path', 'Courbe'),\n"
+        "])"
     )
     code(
         "simple = load_json('report/simple_split_results.json')\n"
@@ -166,12 +186,30 @@ def _build_master_notebook(output_path: Path) -> Path:
         "## 6. Mutations et impact sur le dataset\n\n"
         "Les mutations sont des augmentations d'images appliquees uniquement au "
         "jeu d'entrainement. Elles ne creent pas de nouveaux patients reels : "
-        "elles exposent le modele a des variations plausibles de position, "
-        "luminosite, contraste, zoom, flou et bruit. Le jeu de validation et le "
+        "elles exposent le modele a des variations plausibles d'exposition, "
+        "luminosite et contraste. Le jeu de validation et le "
         "test officiel restent non augmentes afin de mesurer la generalisation.\n\n"
-        "Transformations interdites : miroir horizontal, car il inverse "
+        "Transformations retirees/interdites : miroir horizontal, car il inverse "
         "l'asymetrie anatomique du thorax et du coeur ; miroir vertical, car il "
-        "produit une radiographie medicalement incoherente."
+        "produit une radiographie medicalement incoherente ; translation, flou "
+        "et bruit, car ils peuvent rendre certaines radios moins lisibles ou "
+        "introduire des artefacts non controles dans ce projet."
+    )
+
+    md(
+        "## Reponses synthetiques aux questions\n\n"
+        "**Q1. Detection binaire.** La decision finale doit regarder le recall PNEUMONIA "
+        "avant l'accuracy : un faux negatif est plus couteux medicalement.\n\n"
+        "**Q2. Cross-validation vs split simple.** Si les moyennes CV divergent fortement "
+        "du simple split, on privilegie la conclusion CV pour le choix d'hyperparametres "
+        "et on garde le test officiel pour l'evaluation finale unique.\n\n"
+        "**Q3. VIRUS vs BACTERIA.** Les sous-types servent a controler la preparation "
+        "du train et a analyser les erreurs. En mode binaire, ils restent regroupes "
+        "dans PNEUMONIA pour l'entrainement, mais les quotas de preparation peuvent "
+        "rester separes.\n\n"
+        "**Q4. Choix final.** Le meilleur candidat est celui qui maximise d'abord le "
+        "recall PNEUMONIA, puis le F1 macro, puis l'accuracy, avec un temps de calcul "
+        "acceptable et un checkpoint sauvegarde."
     )
     code(
         "status = load_json('report/project_status.json')\n"

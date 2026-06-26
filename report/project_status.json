@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-06-25T11:27:58.038275+00:00",
+  "created_at": "2026-06-26T14:33:27.283968+00:00",
   "requirements_source": "project-requirements.pdf",
   "grading_source": "grading-criteria.txt",
   "items": [
@@ -21,6 +21,16 @@
     {
       "label": "Historique des runs",
       "path": "experiments/runs.csv",
+      "status": "ok"
+    },
+    {
+      "label": "Matrice de comparaison JSON",
+      "path": "report/comparison_matrix.json",
+      "status": "ok"
+    },
+    {
+      "label": "Matrice de comparaison CSV",
+      "path": "report/comparison_matrix.csv",
       "status": "ok"
     },
     {
@@ -66,23 +76,24 @@
       "test officiel"
     ],
     "autorisees": [
-      "rotation légère",
-      "translation légère",
-      "zoom léger",
-      "variation de luminosité",
-      "variation de contraste",
-      "flou léger",
-      "bruit gaussien ou poisson"
+      "rotation legere",
+      "variation de luminosite",
+      "variation de contraste"
     ],
     "interdites": [
-      "miroir horizontal : inverse l'asymétrie anatomique du thorax et du cœur",
-      "miroir vertical : produit une radiographie médicalement incohérente"
+      "miroir horizontal : inverse l'asymetrie anatomique du thorax et du coeur",
+      "miroir vertical : produit une radiographie medicalement incoherente",
+      "translation, flou et bruit : retires du dashboard pour eviter des radios moins lisibles et des artefacts non controles"
     ],
-    "sens_dataset": "L'augmentation ne crée pas de nouveaux patients réels. Elle produit des variantes plausibles pour régulariser l'entraînement et réduire le surapprentissage au cadrage, à la luminosité et aux petits décalages."
+    "sens_dataset": "L'augmentation ne cree pas de nouveaux patients reels. Elle produit des variantes plausibles pour regulariser l'entrainement et reduire le surapprentissage a l'exposition et au contraste."
+  },
+  "comparison_artifacts": {
+    "json": "report\\comparison_matrix.json",
+    "csv": "report\\comparison_matrix.csv"
   },
   "summary": {
-    "ok": 8,
-    "total": 11,
-    "percent": 72.7
+    "ok": 10,
+    "total": 13,
+    "percent": 76.9
   }
 }
