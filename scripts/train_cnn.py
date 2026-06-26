@@ -28,6 +28,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Callable
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +42,8 @@ from src.dataset.loader import PneumoniaDataset  # noqa: E402
 from src.dataset.splits import stratified_train_val_split  # noqa: E402
 from src.experiments import log_run  # noqa: E402
 from src.metrics import classification_report  # noqa: E402
+
+ProgressCallback = Callable[[str, int, int], None]
 
 
 # Specs par defaut adaptees a 64x64. La taille FC est calculee par
@@ -149,6 +152,7 @@ def load_pneumonia_split(
     limit: int | None = None,
     seed: int = 42,
     verbose: bool = True,
+    progress_callback: ProgressCallback | None = None,
 ):
     """Charge un split pneumonie pret a etre passe au CNN.
 
@@ -172,6 +176,10 @@ def load_pneumonia_split(
         balance_strategy=balance,
         seed=seed,
         verbose=verbose,
+        progress_callback=(
+            (lambda done, total, _path, _label: progress_callback(split, done, total))
+            if progress_callback is not None else None
+        ),
     )
 
     X, y_raw = ds.load()
@@ -198,13 +206,21 @@ def load_pneumonia_split(
     return X, y_onehot, y_raw
 
 
-def _load_indices(ds: PneumoniaDataset, indices: list[int]) -> tuple[list, list[int]]:
+def _load_indices(
+    ds: PneumoniaDataset,
+    indices: list[int],
+    phase: str,
+    progress_callback: ProgressCallback | None = None,
+) -> tuple[list, list[int]]:
     X: list = []
     y: list[int] = []
-    for idx in indices:
+    total = len(indices)
+    for done, idx in enumerate(indices, start=1):
         xi, yi = ds[idx]
         X.append(xi)
         y.append(yi)
+        if progress_callback is not None:
+            progress_callback(phase, done, total)
     return X, y
 
 
@@ -241,6 +257,7 @@ def load_pneumonia_train_val(
     val_ratio: float = 0.15,
     seed: int = 42,
     verbose: bool = True,
+    progress_callback: ProgressCallback | None = None,
 ):
     """Charge `train/` en sous-ensembles train et validation stratifies.
 
@@ -285,8 +302,8 @@ def load_pneumonia_train_val(
         verbose=False,
     )
 
-    tr_X, tr_raw = _load_indices(train_ds, train_idx)
-    va_X, va_raw = _load_indices(val_ds, val_idx)
+    tr_X, tr_raw = _load_indices(train_ds, train_idx, "train", progress_callback)
+    va_X, va_raw = _load_indices(val_ds, val_idx, "validation", progress_callback)
 
     if balance == "oversample":
         tr_X, tr_raw = oversample_minority(tr_X, tr_raw, seed=seed, verbose=verbose)

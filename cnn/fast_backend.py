@@ -348,17 +348,37 @@ class FastConvNet:
         return np.concatenate(outs, axis=0)
 
     # --- entraînement ---
+    def _one_hot_labels(self, Y):
+        Y = np.asarray(Y)
+        if Y.ndim == 1:
+            oh = np.zeros((Y.shape[0], self.n_classes), dtype=DT)
+            oh[np.arange(Y.shape[0]), Y.astype(int)] = 1.0
+            return oh
+        return Y.astype(DT)
+
+    def train_batch(self, X, Y, learning_rate=0.01):
+        """Train one mini-batch and return its mean cross-entropy loss."""
+        xp = self.xp
+        Xb = xp.asarray(np.asarray(X, dtype=DT))
+        Yb = xp.asarray(self._one_hot_labels(Y))
+        nb = Xb.shape[0]
+        logits = self._forward(Xb)
+        p = self._softmax(logits)
+        eps = 1e-7
+        loss = float(-(Yb * xp.log(p + eps)).sum() / nb)
+        dO = (p - Yb) / nb
+        for layer in reversed(self.layers):
+            dO = layer.backward(dO)
+        for layer in self.layers:
+            layer.update(learning_rate)
+        return loss
+
     def train(self, X, Y, epochs=10, batch_size=32, learning_rate=0.01,
               shuffle=True, on_epoch_end=None, seed=42):
         """X: (N,1,H,W) ; Y: labels entiers (N,) ou one-hot (N,C)."""
         xp = self.xp
         X = xp.asarray(np.asarray(X, dtype=DT))
-        Y = np.asarray(Y)
-        if Y.ndim == 1:  # entiers -> one-hot
-            oh = np.zeros((Y.shape[0], self.n_classes), dtype=DT)
-            oh[np.arange(Y.shape[0]), Y.astype(int)] = 1.0
-            Y = oh
-        Y = xp.asarray(Y.astype(DT))
+        Y = xp.asarray(self._one_hot_labels(Y))
         n = X.shape[0]
         rng = np.random.default_rng(seed)
         lr = learning_rate

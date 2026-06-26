@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import threading
 import time
+import traceback
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -185,6 +186,7 @@ class TrainingManager:
         self._session["log_lines"].append(message)
         if len(self._session["log_lines"]) > 600:
             self._session["log_lines"].pop(0)
+        self._updated_at = self._now()
 
     def _set_status_locked(self, status: str, message: str) -> None:
         self._status = status
@@ -250,6 +252,47 @@ class TrainingManager:
                     step["detail"] = detail
                 break
         self._updated_at = self._now()
+
+    def _make_preparation_progress_callback(
+        self,
+        phases: dict[str, tuple[str, int, int]],
+    ):
+        last_emit_at: dict[str, float] = {}
+        last_log_pct: dict[str, int] = {}
+
+        def callback(phase: str, done: int, total: int) -> None:
+            if total <= 0:
+                return
+            label, start_pct, end_pct = phases.get(phase, (phase, 0, 99))
+            done = max(0, min(int(done), int(total)))
+            span = max(end_pct - start_pct, 1)
+            progress_pct = int(start_pct + (done / total) * span)
+            detail = f"{label}: {done}/{total} images decodees"
+
+            now = time.monotonic()
+            previous_log_pct = last_log_pct.get(phase, -10)
+            should_log = (
+                done == 1
+                or done == total
+                or progress_pct >= previous_log_pct + 10
+            )
+            should_emit_state = (
+                should_log
+                or (now - last_emit_at.get(phase, 0.0)) >= 1.0
+            )
+            if not should_emit_state:
+                return
+
+            log_line = f"[decode] {detail}"
+            with self._lock:
+                self._set_step_progress_locked("preparation", progress_pct, detail)
+                if should_log:
+                    self._append_log_locked(log_line)
+                    last_log_pct[phase] = progress_pct
+                last_emit_at[phase] = now
+            self._emit("log" if should_log else "state", message=log_line if should_log else detail)
+
+        return callback
 
     def _emit(self, event_type: str, *, message: str = "", data: dict[str, Any] | None = None) -> None:
         with self._events_cond:
@@ -351,7 +394,7 @@ class TrainingManager:
 
         from cnn.fast_backend import build_fast_pneumonia_net
         from model_io import load_model
-        from scripts.train_fast import _load_split  # décodage + cache disque partagé
+        from scripts.train_fast import _iter_split_batches, _streaming_split
         from .mnist_service import clear_model_cache
 
         def _flog(line: str) -> None:
@@ -366,6 +409,7 @@ class TrainingManager:
             self._set_status_locked("running", "Décodage des images…")
             self._set_step_locked("initialisation", "completed", "Backend rapide initialisé.")
             self._set_step_locked("preparation", "running", "Décodage des images et lecture du cache disque.")
+        self._emit("state", message="Decodage des images lance.")
         _flog("[fast] décodage des images… (~70 s au 1er run pour ce réglage, "
               "quasi instantané ensuite grâce au cache disque)")
 
@@ -374,8 +418,199 @@ class TrainingManager:
                      if (REPO_ROOT / "data" / n).exists()), None)
         if data is None:
             raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
-        Xtr, ytr = _load_split(data / "train", image_size, n_classes, train_limit, augment, bal, 42)
-        Xte, yte = _load_split(data / "test", image_size, n_classes, test_limit, False, None, 42)
+        train_ds, train_indices = _streaming_split(
+            data / "train", image_size, n_classes, train_limit, augment, bal, 42
+        )
+        test_ds, test_indices = _streaming_split(
+            data / "test", image_size, n_classes, test_limit, False, None, 42
+        )
+        with self._lock:
+            self._set_status_locked("running", "Entraînement streaming batché")
+            self._set_step_progress_locked(
+                "preparation",
+                1,
+                f"Index prêt : train={len(train_indices)} images ; test={len(test_indices)} images.",
+            )
+            self._set_step_locked("training", "running", "Décodage et entraînement par mini-batch.")
+        self._emit("state", message="Index des images prêt.")
+
+        label_names = ({0: "NORMAL", 1: "PNEUMONIA"} if n_classes == 2
+                       else {0: "NORMAL", 1: "VIRUS", 2: "BACTERIA"})
+
+        try:
+            import base64 as _b64
+            import io as _io
+
+            from PIL import Image as _Image
+
+            samples = []
+            seen: set[int] = set()
+            for Xb, yb, _done, _total in _iter_split_batches(train_ds, train_indices, 1, "preview"):
+                label = int(yb[0])
+                if label in seen:
+                    continue
+                seen.add(label)
+                arr = (_np.clip(Xb[0, 0], 0.0, 1.0) * 255).astype("uint8")
+                buf = _io.BytesIO()
+                _Image.fromarray(arr, "L").save(buf, format="PNG")
+                samples.append({
+                    "image": "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode(),
+                    "label": label_names.get(label, "?"),
+                })
+                if len(samples) >= n_classes:
+                    break
+            with self._lock:
+                self._session["sample_images"] = samples
+        except Exception:
+            pass
+
+        net = build_fast_pneumonia_net(image_size, n_classes, device="gpu")
+        device = getattr(net, "device", "cpu")
+        _flog(f"[fast] streaming train={len(train_indices)} test={len(test_indices)} device={device} - go")
+
+        best_acc = -1.0
+        saved_best = False
+        for ep in range(total_epochs):
+            if self._stop_flag and self._stop_flag.is_set():
+                break
+            lr = learning_rate * (lr_decay ** ep)
+            t0 = _t.monotonic()
+            epoch_indices = list(train_indices)
+            _np.random.default_rng(42 + ep).shuffle(epoch_indices)
+            train_loss_sum = 0.0
+            train_seen = 0
+
+            for Xb, yb, done, total in _iter_split_batches(
+                train_ds, epoch_indices, batch_size, "train"
+            ):
+                if self._stop_flag and self._stop_flag.is_set():
+                    break
+                loss_batch = net.train_batch(Xb, yb, learning_rate=lr)
+                train_loss_sum += loss_batch * len(yb)
+                train_seen += len(yb)
+                decode_pct = int((done / max(total, 1)) * 80)
+                global_pct = int(((ep + (done / max(total, 1))) / max(total_epochs, 1)) * 100)
+                with self._lock:
+                    self._session["current_epoch"] = ep + 1
+                    self._session["current_step"] = done
+                    self._session["current_loss"] = float(loss_batch)
+                    self._session["progress_pct"] = global_pct
+                    self._set_step_progress_locked(
+                        "preparation",
+                        decode_pct,
+                        f"Epoch {ep + 1}/{total_epochs}: train {done}/{total} images décodées par batch.",
+                    )
+                    self._set_step_progress_locked(
+                        "training",
+                        global_pct,
+                        f"Epoch {ep + 1}/{total_epochs}: batch {done}/{total}, loss={loss_batch:.4f}.",
+                    )
+                if done == total or done % max(batch_size * 10, 1) == 0:
+                    self._emit("state", message=f"Décodage train {done}/{total}")
+
+            dt = max(_t.monotonic() - t0, 1e-9)
+            correct = 0
+            test_seen = 0
+            for Xb, yb, done, total in _iter_split_batches(
+                test_ds, test_indices, max(batch_size, 32), "test"
+            ):
+                proba = net.predict_proba(Xb)
+                correct += int((proba.argmax(axis=1) == yb).sum())
+                test_seen += len(yb)
+                decode_pct = 80 + int((done / max(total, 1)) * 18)
+                with self._lock:
+                    self._set_step_progress_locked(
+                        "preparation",
+                        decode_pct,
+                        f"Epoch {ep + 1}/{total_epochs}: test {done}/{total} images décodées par batch.",
+                    )
+                if done == total:
+                    self._emit("state", message=f"Décodage test {done}/{total}")
+
+            acc = float(correct / max(test_seen, 1))
+            loss = float(train_loss_sum / max(train_seen, 1))
+            speed = train_seen / dt
+            with self._lock:
+                self._session["current_epoch"] = ep + 1
+                self._session["completed_epochs"] = ep + 1
+                self._session["epoch_losses"].append(loss)
+                self._session["epoch_accuracies"].append(acc)
+                self._session["progress_pct"] = int((ep + 1) / max(total_epochs, 1) * 100)
+                self._set_step_progress_locked(
+                    "preparation",
+                    99 if ep + 1 < total_epochs else 100,
+                    f"Dernier décodage batch terminé pour epoch {ep + 1}/{total_epochs}.",
+                )
+                self._set_step_progress_locked(
+                    "training",
+                    self._session["progress_pct"],
+                    f"Époque {ep + 1}/{total_epochs} terminée.",
+                )
+            _flog(f"[epoch {ep + 1}/{total_epochs}] loss={loss:.4f} "
+                  f"test_acc={acc * 100:.2f}% ({speed:.0f} img/s, {device})")
+
+            if save_path and acc > best_acc:
+                best_acc = acc
+                net.save(save_path)
+                saved_best = True
+                _flog(f"[best] epoch {ep + 1} test_acc={acc * 100:.2f}% - meilleur, sauvegardé")
+            self._emit("epoch_end", data={"epoch": ep})
+
+        stopped = bool(self._stop_flag and self._stop_flag.is_set())
+        with self._lock:
+            self._set_step_locked("preparation", "completed", "Décodage batch terminé.")
+            if stopped:
+                self._set_step_locked("training", "stopped", "Entraînement arrêté.")
+            else:
+                self._set_step_locked("training", "completed", "Toutes les époques batchées sont terminées.")
+                self._set_step_locked("evaluation", "completed", "Accuracy test calculée par batches.")
+            if save_path:
+                self._set_step_locked("saving", "running", "Sauvegarde du meilleur checkpoint.")
+                if not saved_best:
+                    net.save(save_path)
+                try:
+                    pi = load_model(save_path)
+                    set_model_cache(pi, save_path, backend_from_network(pi))
+                except Exception:
+                    clear_model_cache()
+                self._append_log_locked(
+                    f"[{'stopped' if stopped else 'done'}] meilleur test_acc="
+                    f"{max(best_acc, 0) * 100:.2f}% sauvegardé -> {save_path}.json")
+                self._set_step_locked("saving", "completed", "Meilleur checkpoint sauvegardé.")
+            if not stopped:
+                self._session["progress_pct"] = 100
+                self._complete_open_steps_locked()
+            self._set_status_locked(
+                "stopped" if stopped else "completed",
+                "Entraînement arrêté" if stopped else "Entraînement terminé")
+        self._emit("stopped" if stopped else "completed", message=self._message)
+        return
+        prep_progress = self._make_preparation_progress_callback({
+            "train": ("train", 0, 80),
+            "test": ("test", 80, 98),
+        })
+        Xtr, ytr = _load_split(
+            data / "train",
+            image_size,
+            n_classes,
+            train_limit,
+            augment,
+            bal,
+            42,
+            progress_callback=prep_progress,
+            log_callback=_flog,
+        )
+        Xte, yte = _load_split(
+            data / "test",
+            image_size,
+            n_classes,
+            test_limit,
+            False,
+            None,
+            42,
+            progress_callback=prep_progress,
+            log_callback=_flog,
+        )
         with self._lock:
             self._set_step_locked(
                 "preparation",
@@ -848,6 +1083,11 @@ class TrainingManager:
             elif dataset_choice == "pneumonia":
                 # Loader unifie. balance="none" -> None pour PneumoniaDataset.
                 bal: str | None = None if pneumonia_balance == "none" else pneumonia_balance
+                prep_progress = self._make_preparation_progress_callback({
+                    "train": ("train", 0, 70),
+                    "validation": ("validation", 70, 85),
+                    "test": ("test", 85, 98),
+                })
                 tr_dataset, tr_targets, _, va_dataset, _, va_raw = train_cnn.load_pneumonia_train_val(
                     image_size=pneumonia_image_size,
                     n_classes=2,
@@ -857,6 +1097,7 @@ class TrainingManager:
                     val_ratio=0.15,
                     seed=42,
                     verbose=False,
+                    progress_callback=prep_progress,
                 )
                 monitor_dataset = va_dataset
                 monitor_raw = va_raw
@@ -870,6 +1111,7 @@ class TrainingManager:
                     limit=s_test_limit,
                     seed=42,
                     verbose=False,
+                    progress_callback=prep_progress,
                 )
                 build_network_fn = lambda: train_cnn.build_pneumonia_network(
                     backend_module, image_size=pneumonia_image_size, n_classes=2,
@@ -1014,8 +1256,12 @@ class TrainingManager:
             self._emit(final_event, message=self._message)
 
         except Exception as exc:  # pragma: no cover - depends on runtime env
+            trace_lines = traceback.format_exception(type(exc), exc, exc.__traceback__)
+            trace_text = "".join(trace_lines).rstrip()
             with self._lock:
                 self._append_log_locked(f"[error] {exc}")
-                self._mark_step_error_locked(str(exc))
+                for line in trace_text.splitlines():
+                    self._append_log_locked(f"[trace] {line}")
+                self._mark_step_error_locked(trace_text)
                 self._set_status_locked("error", f"Échec de l'entraînement : {exc}")
-            self._emit("error", message=str(exc))
+            self._emit("error", message=trace_text)

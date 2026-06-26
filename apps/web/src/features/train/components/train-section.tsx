@@ -87,10 +87,6 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     const [error, setError] = useState<string | null>(null);
     const [form, setFormRaw] = useState(loadForm);
 
-    // Tracks the updated_at timestamp of the last REST snapshot applied so we
-    // can discard SSE events that carry an older state (stale replay).
-    const lastRestTimestampRef = useRef<string>("");
-
     const setForm: typeof setFormRaw = useCallback((updater) => {
         setFormRaw((prev) => {
             const next = typeof updater === "function" ? updater(prev) : updater;
@@ -102,11 +98,14 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     }, []);
 
     const running = state.status === "running";
+    const errorLogs = useMemo(
+        () => state.logs.filter((line) => line.startsWith("[error]") || line.startsWith("[trace]")),
+        [state.logs],
+    );
 
     const loadState = useCallback(async () => {
         try {
             const snapshot = await getTrainingState();
-            lastRestTimestampRef.current = snapshot.updated_at;
             setState(snapshot);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Impossible de charger l'état de l'entraînement.");
@@ -120,15 +119,9 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
 
     useTrainingEvents({
         onEvent: useCallback((event: TrainEvent) => {
-            // Discard events whose embedded state is older than the last REST
-            // snapshot we applied — this prevents stale replays from
-            // overwriting a fresher snapshot fetched on reconnect.
-            if (
-                lastRestTimestampRef.current &&
-                event.state.updated_at < lastRestTimestampRef.current
-            ) {
-                return;
-            }
+            // SSE is the source of truth while a run is active. A REST snapshot
+            // can race the stream on reconnect, so do not reject live frames
+            // solely on timestamp ordering.
             setState(event.state);
         }, []),
         // Re-fetch a clean REST snapshot every time the SSE connection
@@ -437,6 +430,8 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                     />
                 </div>
 
+                {errorLogs.length > 0 ? <ErrorTracePanel logs={errorLogs} /> : null}
+
                 <LiveLogs logs={state.logs} />
 
                 {error ? (
@@ -472,7 +467,7 @@ function StepTimeline({ steps }: { steps: ProgressStep[] }) {
                                     </span>
                                 ) : null}
                             </div>
-                            <p className="truncate text-xs text-muted-foreground">
+                            <p className={`${step.status === "error" ? "whitespace-pre-wrap break-words" : "truncate"} text-xs text-muted-foreground`}>
                                 {step.detail ?? statusLabel(step.status)}
                             </p>
                             {step.progress_pct != null ? (
@@ -619,6 +614,28 @@ function TrainingSamples({ samples }: { samples: { image: string; label: string 
                         </figcaption>
                     </figure>
                 ))}
+            </div>
+        </div>
+    );
+}
+
+function ErrorTracePanel({ logs }: { logs: string[] }) {
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el) return;
+        el.scrollTop = el.scrollHeight;
+    }, [logs]);
+
+    return (
+        <div className="grid gap-2">
+            <Label>Traces d'erreur</Label>
+            <div
+                ref={containerRef}
+                className="max-h-56 overflow-y-auto rounded-md border border-rose-300 bg-rose-50 px-3 py-2 font-mono text-xs text-rose-900 whitespace-pre-wrap"
+            >
+                {logs.map((line, i) => <div key={i}>{line}</div>)}
             </div>
         </div>
     );

@@ -50,6 +50,13 @@ class TrainState(BaseModel):
     current_loss: float | None = None
     epoch_losses: list[float]
     epoch_accuracies: list[float]
+    step_losses: list[list[float]] = []
+    step_accuracies: list[list[float]] = []
+    current_step_losses: list[float] = []
+    current_step_accuracies: list[float] = []
+    current_speed: float | None = None
+    step_speeds: list[list[float]] = []
+    current_step_speeds: list[float] = []
     logs: list[str]
     sample_images: list[dict] = []
     steps: list[dict] = []
