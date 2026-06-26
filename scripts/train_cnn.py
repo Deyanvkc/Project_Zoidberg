@@ -110,11 +110,10 @@ def _default_augmentations(augment: bool) -> list:
     if not augment:
         return []
     return [
-        ("rotation",    {"max_angle": 10,             "p": 0.7}),
-        ("translation", {"max_shift": 4,              "p": 0.5}),
-        ("brightness",  {"factor_range": (0.85, 1.15), "p": 0.6}),
-        ("contrast",    {"factor_range": (0.85, 1.15), "p": 0.6}),
-        ("blur",        {"max_radius": 0.6,           "p": 0.3}),
+        ("rotation", {"max_angle": 10, "p": 0.5}),
+        ("zoom", {"scale_min": 0.9, "scale_max": 1.1, "p": 0.5}),
+        ("brightness", {"factor_range": [0.8, 1.2], "p": 0.4}),
+        ("contrast", {"factor_range": [0.8, 1.2], "p": 0.4})
     ]
 
 

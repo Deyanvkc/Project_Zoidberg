@@ -41,7 +41,12 @@ def _decode_split(root, image_size, n_classes, limit, augment, balance, seed):
     ds = PneumoniaDataset(
         root=root, image_size=image_size, output_format="tensor3d",
         n_classes=n_classes, label_mode=label_mode,
-        augmentations=(["rotation", "contrast"] if augment else []),
+        augmentations=([
+            ("rotation", {"max_angle": 10, "p": 0.5}),
+            ("zoom", {"scale_min": 0.9, "scale_max": 1.1, "p": 0.5}),
+            ("brightness", {"factor_range": [0.8, 1.2], "p": 0.4}),
+            ("contrast", {"factor_range": [0.8, 1.2], "p": 0.4})
+        ] if augment else []),
         balance_strategy=(balance or None), seed=seed, verbose=True,
     )
     X, y = ds.load()
