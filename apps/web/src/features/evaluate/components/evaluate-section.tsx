@@ -39,7 +39,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
             });
             setResult(response);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Evaluation failed.");
+            setError(cause instanceof Error ? cause.message : "L'évaluation a échoué.");
         } finally {
             setLoading(false);
         }
@@ -50,30 +50,30 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                     <BarChart3 className="h-4 w-4" />
-                    Evaluate Model
+                    Évaluer le modèle
                 </CardTitle>
-                <CardDescription>Run test accuracy and per-class breakdown on a saved checkpoint.</CardDescription>
+                <CardDescription>Calcule les métriques de test et le détail par classe sur un checkpoint sauvegardé.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="grid gap-2">
-                    <Label>Model path</Label>
+                    <Label>Chemin du modèle</Label>
                     <Input value={modelPath} onChange={(event) => onModelPathChange(event.target.value)} />
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
-                        <Label>Dataset</Label>
+                        <Label>Jeu de données</Label>
                         <Select
                             value={dataset}
                             options={[
-                                { value: "pneumonia", label: "Chest X-Ray" },
+                                { value: "pneumonia", label: "Radiographies thoraciques" },
                                 { value: "mnist", label: "MNIST" },
                             ]}
                             onChange={(event) => setDataset(event.target.value as "mnist" | "pneumonia")}
                         />
                     </div>
                     <div className="grid gap-2">
-                        <Label>Backend</Label>
+                        <Label>Moteur de calcul</Label>
                         <Select
                             value={backend}
                             options={[
@@ -85,15 +85,15 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                         />
                     </div>
                     <div className="grid gap-2">
-                        <Label>Test samples (0=all)</Label>
+                        <Label>Échantillons test (0=tout)</Label>
                         <Input type="number" min={0} value={testLimit} onChange={(event) => setTestLimit(Number(event.target.value) || 0)} />
                     </div>
                     {dataset === "pneumonia" ? (
                         <div className="grid gap-2">
-                            <Label>Image size</Label>
+                            <Label>Taille d'image</Label>
                             <Input
                                 type="number"
-                                min={16}
+                                min={24}
                                 value={pneumoniaImageSize}
                                 onChange={(event) => setPneumoniaImageSize(Number(event.target.value) || 64)}
                             />
@@ -105,12 +105,12 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                             checked={forceReload}
                             onChange={(event) => setForceReload(event.target.checked)}
                         />
-                        Force reload from disk
+                        Recharger depuis le disque
                     </label>
                 </div>
 
                 <Button onClick={runEvaluation} disabled={loading}>
-                    {loading ? "Running..." : "Run Evaluation"}
+                    {loading ? "Évaluation en cours..." : "Lancer l'évaluation"}
                 </Button>
 
                 {error ? (
@@ -120,18 +120,18 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                 {result ? (
                     <div className="space-y-4 rounded-md border border-border p-4">
                         <div className="grid gap-2 text-sm sm:grid-cols-2">
-                            <p><strong>Model:</strong> {result.model_path}</p>
-                            <p><strong>Backend:</strong> {result.backend}</p>
-                            <p><strong>Dataset:</strong> {result.dataset === "pneumonia" ? "Chest X-Ray" : "MNIST"}</p>
-                            <p><strong>Samples:</strong> {result.samples}</p>
-                            <p><strong>Accuracy:</strong> {(result.accuracy * 100).toFixed(2)}%</p>
+                            <p><strong>Modèle :</strong> {result.model_path}</p>
+                            <p><strong>Moteur de calcul :</strong> {result.backend}</p>
+                            <p><strong>Jeu de données :</strong> {result.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}</p>
+                            <p><strong>Échantillons :</strong> {result.samples}</p>
+                            <p><strong>Exactitude :</strong> {(result.accuracy * 100).toFixed(2)}%</p>
                         </div>
                         <div className="overflow-auto rounded-md border border-border">
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted/60 text-muted-foreground">
                                     <tr>
-                                        <th className="px-3 py-2">Class</th>
-                                        <th className="px-3 py-2">Accuracy</th>
+                                        <th className="px-3 py-2">Classe</th>
+                                        <th className="px-3 py-2">Exactitude</th>
                                         <th className="px-3 py-2">Correct</th>
                                         <th className="px-3 py-2">Total</th>
                                     </tr>

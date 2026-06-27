@@ -23,6 +23,87 @@ export interface TrainState {
     current_step_speeds: number[];
     logs: string[];
     sample_images?: { image: string; label: string }[];
+    steps?: ProgressStep[];
+}
+
+export interface DatasetInspection {
+    root: string;
+    total_images: number;
+    sampled_images: number;
+    by_split: Record<string, number>;
+    by_class: Record<string, number>;
+    by_split_class: Record<string, Record<string, number>>;
+    by_subtype: Record<string, number>;
+    by_split_subtype: Record<string, Record<string, number>>;
+    width: Record<string, number | null>;
+    height: Record<string, number | null>;
+    file_size_bytes: Record<string, number | null>;
+    modes: Record<string, number>;
+    common_resolutions: Array<{ resolution: string; count: number }>;
+    unreadable: Array<{ path: string; error: string }>;
+    generated_at: string;
+}
+
+export interface MutationOption {
+    id: string;
+    label: string;
+    enabled: boolean;
+    params: Record<string, number>;
+}
+
+export interface PreparedDataset {
+    id: string;
+    name: string;
+    created_at: string;
+    source_root: string;
+    artifact_path?: string;
+    dataset_path?: string;
+    status?: string;
+    process_stats?: {
+        processed_images?: number;
+        augmented_images?: number;
+        total_output_images?: number;
+        counts?: Record<string, Record<string, number>>;
+        subtype_counts?: Record<string, Record<string, number>>;
+    };
+    stats: Record<string, unknown>;
+    resize: Record<string, unknown>;
+    mutations: MutationOption[];
+    class_targets?: Record<string, number>;
+    balance: "none" | "oversample" | "undersample" | "class_weight";
+    n_classes: 2 | 3;
+    seed: number;
+}
+
+export interface DataPreparationPreset {
+    id: string;
+    name: string;
+    created_at: string;
+    updated_at: string;
+    resize: Record<string, unknown>;
+    mutations: MutationOption[];
+    class_targets?: Record<string, number>;
+    balance: "none" | "oversample" | "undersample" | "class_weight";
+    n_classes: 2 | 3;
+    seed: number;
+}
+
+export interface PreparationProgress {
+    status: "idle" | "running" | "completed" | "error";
+    processed: number;
+    target: number;
+    percent: number;
+    message: string;
+    current_path?: string | null;
+    updated_at?: string | null;
+}
+
+export interface ModelBlueprint {
+    algorithm: string;
+    input_size: number;
+    n_classes: number;
+    layers: Array<Record<string, string | number>>;
+    node_count: number;
 }
 
 export interface TrainControlResponse {
@@ -93,4 +174,12 @@ export interface NetworkLayerInfo {
 export interface NetworkInfo {
     backend: string;
     layers: NetworkLayerInfo[];
+}
+
+export interface ProgressStep {
+    id: string;
+    label: string;
+    status: "pending" | "running" | "completed" | "error" | "stopped";
+    detail?: string | null;
+    progress_pct?: number | null;
 }

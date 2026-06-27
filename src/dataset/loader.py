@@ -42,7 +42,7 @@ API :
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
 from PIL import Image, ImageOps, ImageStat
 
@@ -54,6 +54,7 @@ OutputFormat = Literal["flat", "tensor3d"]
 LabelMode = Literal["binary", "subtype", "trinary"]
 SubsetMode = Literal["all", "pneumonia_only"]
 BalanceStrategy = Literal["oversample", "undersample", "class_weight"] | None
+ProgressCallback = Callable[[int, int, Path, int], None]
 
 
 class PneumoniaDataset:
@@ -97,6 +98,7 @@ class PneumoniaDataset:
         cache: bool = True,
         seed: int = 42,
         verbose: bool = True,
+        progress_callback: ProgressCallback | None = None,
     ) -> None:
         self.root = Path(root)
         self.image_size = image_size
@@ -108,6 +110,7 @@ class PneumoniaDataset:
         self.cache = cache
         self.seed = seed
         self.verbose = verbose
+        self.progress_callback = progress_callback
 
         if not self.root.exists():
             raise FileNotFoundError(
@@ -271,10 +274,13 @@ class PneumoniaDataset:
         """
         X: list = []
         y: list[int] = []
-        for i in range(len(self)):
+        total = len(self)
+        for i in range(total):
             xi, yi = self[i]
             X.append(xi)
             y.append(yi)
+            if self.progress_callback is not None:
+                self.progress_callback(i + 1, total, self._file_index[i][0], yi)
 
         # Balancing
         if self.balance_strategy == "oversample":

@@ -116,9 +116,9 @@ function StepChart({ steps, accuracies, epochIndex, isLive }: { steps: number[];
     const accPoints = buildPolyline(accuracies, 0, 1, accuracies.length);
     const yTicks = buildYTicks(minV, maxV);
 
-    const label = isLive ? "Current epoch (live)" : `Epoch ${epochIndex + 1}`;
+    const label = isLive ? "époque en cours" : `époque ${epochIndex + 1}`;
 
-    if (count === 0) return <EmptyState label={`No step data for ${label} yet.`} />;
+    if (count === 0) return <EmptyState label={`Aucune donnée d'étape pour ${label}.`} />;
 
     return (
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto min-w-[620px] w-full" role="img">
@@ -171,9 +171,9 @@ function SpeedChart({ speeds, epochIndex, isLive }: { speeds: number[]; epochInd
 
     const points = buildPolyline(speeds, minV, maxV, count);
     const yTicks = buildYTicks(minV, maxV);
-    const label = isLive ? "Current epoch (live)" : `Epoch ${epochIndex + 1}`;
+    const label = isLive ? "époque en cours" : `époque ${epochIndex + 1}`;
 
-    if (count === 0) return <EmptyState label={`No speed data for ${label} yet.`} />;
+    if (count === 0) return <EmptyState label={`Aucune donnée de vitesse pour ${label}.`} />;
 
     return (
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto min-w-[620px] w-full" role="img">
@@ -203,7 +203,7 @@ function SpeedChart({ speeds, epochIndex, isLive }: { speeds: number[]; epochInd
 function EmptyState({ label }: { label?: string }) {
     return (
         <p className="text-xs text-muted-foreground py-4">
-            {label ?? "No progression data yet. Start training to display loss and accuracy trends."}
+            {label ?? "Aucune progression pour le moment. Lance un entraînement pour afficher la perte et l'exactitude."}
         </p>
     );
 }
@@ -328,24 +328,24 @@ export function TrainingCurvesChart({
     // Epoch selector used for both Steps and Speed tabs
     const EpochSelector = ({ liveData }: { liveData: boolean }) => (
         <label className="ml-auto flex items-center gap-1.5 text-muted-foreground">
-            Epoch
+            Époque
             <select
                 value={epochSelectorValue}
                 onChange={(e) => setEpochIndex(e.target.value === "live" ? -1 : Number(e.target.value) - 1)}
                 className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"
             >
-                {liveData && <option value="live">Live ●</option>}
+                {liveData && <option value="live">En direct</option>}
                 {(tab === "speed" ? stepSpeeds : stepLosses).map((_, i) => (
-                    <option key={i} value={String(i + 1)}>Epoch {i + 1}</option>
+                    <option key={i} value={String(i + 1)}>Époque {i + 1}</option>
                 ))}
-                {!liveData && (tab === "speed" ? speedEpochCount : completedCount) === 0 && <option value="live" disabled>No data yet</option>}
+                {!liveData && (tab === "speed" ? speedEpochCount : completedCount) === 0 && <option value="live" disabled>Aucune donnée</option>}
             </select>
         </label>
     );
 
     const StepIntervalControl = () => (
         <label className="flex items-center gap-1.5 text-muted-foreground">
-            Step interval
+            Intervalle des étapes
             <input
                 type="number"
                 min={1}
@@ -360,25 +360,25 @@ export function TrainingCurvesChart({
         <div className={cn("space-y-3 rounded-md border border-border p-4", className)}>
             {/* Header + tabs */}
             <div className="flex flex-wrap items-center gap-3">
-                <h4 className="mr-auto text-sm font-medium text-foreground">Training Curves</h4>
+                <h4 className="mr-auto text-sm font-medium text-foreground">Courbes d'entraînement</h4>
                 <div className="flex rounded-md border border-border text-xs overflow-hidden">
                     <button
                         className={cn("px-3 py-1 transition-colors", tab === "epochs" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
                         onClick={() => setTab("epochs")}
                     >
-                        Epochs
+                        Époques
                     </button>
                     <button
                         className={cn("px-3 py-1 transition-colors border-l border-border", tab === "steps" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
                         onClick={() => setTab("steps")}
                     >
-                        Steps
+                        Étapes
                     </button>
                     <button
                         className={cn("px-3 py-1 transition-colors border-l border-border", tab === "speed" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
                         onClick={() => setTab("speed")}
                     >
-                        Speed
+                        Vitesse
                     </button>
                 </div>
             </div>
@@ -387,21 +387,21 @@ export function TrainingCurvesChart({
             <div className="flex flex-wrap items-center gap-3 text-xs">
                 {tab === "epochs" && (
                     <>
-                        <LegendDot color="#0ea5e9" label="Mean Loss" />
-                        <LegendDot color="#f59e0b" label="Test Accuracy" />
+                        <LegendDot color="#0ea5e9" label="Perte moyenne" />
+                        <LegendDot color="#f59e0b" label="Exactitude test" />
                     </>
                 )}
                 {tab === "steps" && (
                     <>
-                        <LegendDot color="#a855f7" label="Step Loss" />
-                        <LegendDot color="#f59e0b" label="Probe Accuracy" />
+                        <LegendDot color="#a855f7" label="Perte étape" />
+                        <LegendDot color="#f59e0b" label="Exactitude sonde" />
                         <EpochSelector liveData={hasLive} />
                         <StepIntervalControl />
                     </>
                 )}
                 {tab === "speed" && (
                     <>
-                        <LegendDot color="#10b981" label="Samples / sec" />
+                        <LegendDot color="#10b981" label="Images / sec" />
                         {currentSpeed != null && (
                             <span className="ml-1 rounded bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-400">
                                 {currentSpeed.toFixed(1)} s/s

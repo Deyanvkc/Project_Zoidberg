@@ -72,7 +72,7 @@ function FilterCanvas({ kernel, size = 36 }: FilterCanvasProps) {
     return (
         <canvas
             ref={ref}
-            title="Filter kernel (blue=low, amber=high)"
+            title="Filtre de convolution : bleu = poids faible, orange = poids fort"
             style={{
                 width: size,
                 height: size,
@@ -191,7 +191,7 @@ export function NetworkVisualizer({ modelPath, backend, animateTick }: NetworkVi
             });
             setNetworkInfo(info);
         } catch (e) {
-            setError(e instanceof Error ? e.message : "Failed to load network info.");
+            setError(e instanceof Error ? e.message : "Impossible de charger l'architecture du réseau.");
         } finally {
             setLoading(false);
         }
@@ -236,16 +236,16 @@ export function NetworkVisualizer({ modelPath, backend, animateTick }: NetworkVi
             <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-sm">
                     <Network className="h-4 w-4" />
-                    CNN Architecture
+                    Architecture CNN
                 </CardTitle>
                 <CardDescription className="text-xs">
-                    Filter kernels visualised as heatmaps — blue = low weight, amber = high weight.
-                    Press Predict to animate the forward pass.
+                    Filtres visualisés en cartes de chaleur : bleu = poids faible, orange = poids fort.
+                    Lance une prédiction pour animer le passage avant.
                 </CardDescription>
             </CardHeader>
             <CardContent>
                 {loading && (
-                    <p className="text-xs text-muted-foreground animate-pulse">Loading network info…</p>
+                    <p className="text-xs text-muted-foreground animate-pulse">Chargement de l'architecture du réseau...</p>
                 )}
                 {error && (
                     <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-xs text-rose-800">
@@ -253,12 +253,12 @@ export function NetworkVisualizer({ modelPath, backend, animateTick }: NetworkVi
                     </div>
                 )}
                 {!loading && !error && !networkInfo && (
-                    <p className="text-xs text-muted-foreground">No model loaded yet.</p>
+                    <p className="text-xs text-muted-foreground">Aucun modèle chargé pour le moment.</p>
                 )}
                 {networkInfo && (
                     <div className="space-y-3">
                         <p className="text-[10px] font-mono text-muted-foreground">
-                            backend: {networkInfo.backend} · {networkInfo.layers.length} layers
+                            moteur : {networkInfo.backend} · {networkInfo.layers.length} couches
                         </p>
                         {/* Horizontal scrollable layer strip */}
                         <div className="flex items-start gap-1 overflow-x-auto pb-2">
@@ -287,10 +287,10 @@ export function NetworkVisualizer({ modelPath, backend, animateTick }: NetworkVi
                         </div>
                         <div className="flex items-center gap-3 pt-1">
                             <Button variant="outline" size="sm" onClick={load} disabled={loading} className="text-xs h-7">
-                                Reload weights
+                                Recharger les poids
                             </Button>
                             <span className="text-[10px] text-muted-foreground">
-                                Weights refresh automatically when model path changes.
+                                Les poids sont rechargés automatiquement quand le chemin du modèle change.
                             </span>
                         </div>
                     </div>

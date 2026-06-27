@@ -23,6 +23,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -34,9 +35,85 @@ from cnn.fast_backend import build_fast_pneumonia_net  # noqa: E402
 from src.dataset.loader import PneumoniaDataset  # noqa: E402
 
 _CACHE_DIR = _REPO_ROOT / "data" / ".cache"
+ProgressCallback = Callable[[str, int, int], None]
+LogCallback = Callable[[str], None]
 
 
-def _decode_split(root, image_size, n_classes, limit, augment, balance, seed):
+def _build_streaming_dataset(root, image_size, n_classes, augment, seed):
+    label_mode = "trinary" if n_classes == 3 else "binary"
+    return PneumoniaDataset(
+        root=root,
+        image_size=image_size,
+        output_format="tensor3d",
+        n_classes=n_classes,
+        label_mode=label_mode,
+        augmentations=(["rotation", "contrast"] if augment else []),
+        balance_strategy=None,
+        seed=seed,
+        verbose=True,
+        cache=False,
+    )
+
+
+def _select_streaming_indices(ds, limit, balance, seed):
+    labels = [label for _path, label in ds._file_index]
+    indices = list(range(len(labels)))
+    rng = random.Random(seed)
+
+    if balance == "oversample":
+        by_class: dict[int, list[int]] = {}
+        for idx, label in enumerate(labels):
+            by_class.setdefault(label, []).append(idx)
+        max_count = max((len(v) for v in by_class.values()), default=0)
+        balanced: list[int] = []
+        for class_indices in by_class.values():
+            balanced.extend(class_indices)
+            if class_indices and len(class_indices) < max_count:
+                balanced.extend(rng.choice(class_indices) for _ in range(max_count - len(class_indices)))
+        indices = balanced
+    elif balance == "undersample":
+        by_class: dict[int, list[int]] = {}
+        for idx, label in enumerate(labels):
+            by_class.setdefault(label, []).append(idx)
+        min_count = min((len(v) for v in by_class.values()), default=0)
+        indices = []
+        for class_indices in by_class.values():
+            picked = list(class_indices)
+            rng.shuffle(picked)
+            indices.extend(picked[:min_count])
+    elif balance not in (None, "class_weight"):
+        raise ValueError(f"balance_strategy invalide : {balance}")
+
+    rng.shuffle(indices)
+    if limit and limit < len(indices):
+        indices = rng.sample(indices, limit)
+    return indices
+
+
+def _iter_split_batches(ds, indices, batch_size, phase, progress_callback=None):
+    total = len(indices)
+    X: list = []
+    y: list[int] = []
+    for done, idx in enumerate(indices, start=1):
+        xi, yi = ds[idx]
+        X.append(xi)
+        y.append(yi)
+        if progress_callback is not None:
+            progress_callback(phase, done, total)
+        if len(X) >= batch_size:
+            yield np.asarray(X, dtype="float32"), np.asarray(y), done, total
+            X, y = [], []
+    if X:
+        yield np.asarray(X, dtype="float32"), np.asarray(y), total, total
+
+
+def _streaming_split(root, image_size, n_classes, limit, augment, balance, seed):
+    ds = _build_streaming_dataset(root, image_size, n_classes, augment, seed)
+    indices = _select_streaming_indices(ds, limit, balance, seed)
+    return ds, indices
+
+
+def _decode_split(root, image_size, n_classes, limit, augment, balance, seed, progress_callback=None):
     label_mode = "trinary" if n_classes == 3 else "binary"
     ds = PneumoniaDataset(
         root=root, image_size=image_size, output_format="tensor3d",
@@ -48,6 +125,10 @@ def _decode_split(root, image_size, n_classes, limit, augment, balance, seed):
             ("contrast", {"factor_range": [0.8, 1.2], "p": 0.4})
         ] if augment else []),
         balance_strategy=(balance or None), seed=seed, verbose=True,
+        progress_callback=(
+            (lambda done, total, _path, _label: progress_callback(Path(root).name, done, total))
+            if progress_callback is not None else None
+        ),
     )
     X, y = ds.load()
     if limit and limit < len(X):
@@ -58,7 +139,18 @@ def _decode_split(root, image_size, n_classes, limit, augment, balance, seed):
     return np.asarray(X, dtype="float32"), np.asarray(y)
 
 
-def _load_split(root, image_size, n_classes, limit, augment, balance, seed, use_cache=True):
+def _load_split(
+    root,
+    image_size,
+    n_classes,
+    limit,
+    augment,
+    balance,
+    seed,
+    use_cache=True,
+    progress_callback: ProgressCallback | None = None,
+    log_callback: LogCallback | None = None,
+):
     """Charge un split en (N, 1, H, W) float32, avec **cache disque**.
 
     Le décodage des JPEG (~14 ms/image, ~70 s pour le train) domine le coût
@@ -67,7 +159,7 @@ def _load_split(root, image_size, n_classes, limit, augment, balance, seed, use_
     affectent le contenu), puis rechargé en ~1 s.
     """
     if not use_cache:
-        return _decode_split(root, image_size, n_classes, limit, augment, balance, seed)
+        return _decode_split(root, image_size, n_classes, limit, augment, balance, seed, progress_callback)
 
     key_src = json.dumps([Path(root).name, image_size, n_classes, limit,
                           bool(augment), balance, seed], sort_keys=True)
@@ -76,12 +168,19 @@ def _load_split(root, image_size, n_classes, limit, augment, balance, seed, use_
     if cache.exists():
         d = np.load(cache)
         print(f"[cache] {cache.name} -> {d['X'].shape} (rechargé, pas de décodage)")
+        if log_callback is not None:
+            log_callback(f"[cache] {cache.name} -> {d['X'].shape} (recharge, pas de decodage)")
+        if progress_callback is not None:
+            count = int(d["X"].shape[0])
+            progress_callback(Path(root).name, count, count)
         return d["X"], d["y"]
 
-    X, y = _decode_split(root, image_size, n_classes, limit, augment, balance, seed)
+    X, y = _decode_split(root, image_size, n_classes, limit, augment, balance, seed, progress_callback)
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, X=X, y=y)
     print(f"[cache] écrit {cache.name} ({X.nbytes // 1_000_000} Mo) — runs suivants instantanés")
+    if log_callback is not None:
+        log_callback(f"[cache] ecrit {cache.name} ({X.nbytes // 1_000_000} Mo) - runs suivants instantanes")
     return X, y
 
 

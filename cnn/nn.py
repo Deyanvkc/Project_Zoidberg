@@ -43,6 +43,8 @@ class NeuralNetwork:
                 f"sample_weights length mismatch: {len(sample_weights)} vs {data_nb}"
             )
         effective_epoch_nb = min(epoch_limit, data_nb) if epoch_limit is not None else data_nb
+        if effective_epoch_nb <= 0:
+            raise ValueError("training dataset is empty; increase train samples or check dataset loading")
         effective_batch = max(1, min(batch_size, effective_epoch_nb))
 
         for i in range(start_epoch, start_epoch + epochs):

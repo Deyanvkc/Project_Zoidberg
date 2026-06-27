@@ -14,6 +14,8 @@ from pathlib import Path
 import nbformat as nbf
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 
 def _build_master_notebook(output_path: Path) -> Path:
@@ -27,16 +29,35 @@ def _build_master_notebook(output_path: Path) -> Path:
         cells.append(nbf.v4.new_code_cell(content))
 
     code(
+        "import csv\n"
+        "import json\n"
         "from pathlib import Path\n"
         "from IPython.display import Image, Markdown, display\n\n"
+        "def load_json(rel):\n"
+        "    p = Path(rel)\n"
+        "    return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None\n\n"
+        "def load_runs(rel='experiments/runs.csv'):\n"
+        "    p = Path(rel)\n"
+        "    if not p.exists():\n"
+        "        return []\n"
+        "    with p.open(encoding='utf-8') as f:\n"
+        "        return list(csv.DictReader(f))\n\n"
         "def show(rel, caption=''):\n"
         "    p = Path(rel)\n"
         "    if p.exists():\n"
         "        display(Image(filename=str(p)))\n"
         "        if caption:\n"
-        "            display(Markdown(f'*{caption}*'))\n"
-        "    else:\n"
-        "        display(Markdown(f'> _(figure absente : `{rel}` - executer le notebook source)_'))"
+        "            display(Markdown(f'*{caption}*'))\n\n"
+        "def md_table(rows, columns):\n"
+        "    if not rows:\n"
+        "        display(Markdown('_Aucune donnee disponible dans les artefacts partages._'))\n"
+        "        return\n"
+        "    header = '| ' + ' | '.join(label for _, label in columns) + ' |'\n"
+        "    sep = '| ' + ' | '.join('---' for _ in columns) + ' |'\n"
+        "    body = []\n"
+        "    for row in rows:\n"
+        "        body.append('| ' + ' | '.join(str(row.get(key, '-')) for key, _ in columns) + ' |')\n"
+        "    display(Markdown('\\n'.join([header, sep, *body])))"
     )
 
     md(
@@ -52,7 +73,12 @@ def _build_master_notebook(output_path: Path) -> Path:
         "Le raisonnement complet est dans `docs/METRICS.md`.\n\n"
         "**Reproductibilite** : chaque resultat final doit pointer vers une ligne "
         "`experiments/runs.csv`, un checkpoint et les hyperparametres listes dans "
-        "`docs/REPRODUCIBILITY.md`."
+        "`docs/REPRODUCIBILITY.md`.\n\n"
+        "## Questions traitees\n\n"
+        "1. Les methodes from-scratch distinguent-elles correctement NORMAL et PNEUMONIA ?\n"
+        "2. La validation croisee donne-t-elle les memes conclusions qu'un simple split train/test ?\n"
+        "3. Les sous-types VIRUS et BACTERIA modifient-ils les choix de preparation et d'evaluation ?\n"
+        "4. Quel compromis precision / rappel / cout de calcul justifie le modele final ?"
     )
 
     md(
@@ -74,20 +100,20 @@ def _build_master_notebook(output_path: Path) -> Path:
         "split stratifie depuis `train/`, et le test officiel reste reserve au "
         "score final. Details : `docs/DATASET.md`."
     )
-    code("show('outputs/01_eda_pneumonia/inventory_bar.png', 'Nombre d images par classe et split')")
-    code("show('outputs/01_eda_pneumonia/resolution_histograms.png', 'Distribution des resolutions sources')")
-    code("show('outputs/01_eda_pneumonia/intensity_histogram.png', 'Distribution d intensite NORMAL vs PNEUMONIA')")
+    code("show('notebooks/outputs/01_eda_pneumonia/inventory_bar.png', 'Nombre d images par classe et split')")
+    code("show('notebooks/outputs/01_eda_pneumonia/resolution_histograms.png', 'Distribution des resolutions sources')")
+    code("show('notebooks/outputs/01_eda_pneumonia/intensity_histogram.png', 'Distribution d intensite NORMAL vs PNEUMONIA')")
 
     md(
         "## 3. Methodologie\n\n"
         "- Preprocessing : niveaux de gris, resize avec conservation du ratio, padding, normalisation /255.\n"
-        "- Augmentation : rotation, translation, zoom, luminosite, contraste, blur, bruit. Pas de miroir.\n"
+        "- Augmentation dashboard : rotation, luminosite, contraste. Pas de miroir, translation, flou ou bruit.\n"
         "- Balancing : oversample, undersample ou class weights sur train seulement.\n"
         "- Validation : train/validation/test + K-fold stratifie.\n"
         "- Metrics : recall, precision, F1, ROC-AUC, Average Precision, confusion matrix."
     )
-    code("show('outputs/02_data_augmentation/augmentations_isolated.png', 'Augmentations isolees')")
-    code("show('outputs/02_data_augmentation/pipeline_16_variations.png', 'Variations du pipeline complet')")
+    code("show('notebooks/outputs/02_data_augmentation/augmentations_isolated.png', 'Augmentations isolees')")
+    code("show('notebooks/outputs/02_data_augmentation/pipeline_16_variations.png', 'Variations du pipeline complet')")
 
     md(
         "## 4. Algorithmes\n\n"
@@ -100,26 +126,111 @@ def _build_master_notebook(output_path: Path) -> Path:
     )
 
     md(
-        "## 5. Resultats attendus\n\n"
-        "Le tableau final doit etre produit depuis `report/cv_results.json` et "
-        "`experiments/runs.csv`. Il doit comparer le split simple train/test avec "
-        "la validation croisee, puis justifier le modele retenu avant une seule "
-        "evaluation sur le test officiel."
+        "## 5. Resultats et artefacts partages\n\n"
+        "Les resultats ci-dessous proviennent des memes artefacts que le dashboard : "
+        "`data/training_registry/results.json` et `report/training_runs/<id>/`. "
+        "Chaque entrainement sauvegarde ses stats et sa courbe pour garder une comparaison "
+        "coherente entre demo, notebooks et rapport."
     )
-    code("show('outputs/08_final_comparison/final_metrics_table.png', 'Tableau comparatif final')")
-    code("show('outputs/07_cross_validation/cv_boxplots.png', 'Stabilite des folds')")
+    code(
+        "rows = load_json('data/training_registry/results.json') or []\n"
+        "md_table(rows[:20], [\n"
+        "    ('algorithm', 'Algorithme'),\n"
+        "    ('backend', 'Backend'),\n"
+        "    ('dataset', 'Dataset'),\n"
+        "    ('image_size', 'Image'),\n"
+        "    ('best_accuracy', 'Best accuracy'),\n"
+        "    ('final_loss', 'Loss'),\n"
+        "    ('stats_path', 'Stats'),\n"
+        "    ('curve_path', 'Courbe'),\n"
+        "])"
+    )
+    code(
+        "simple = load_json('report/simple_split_results.json')\n"
+        "rows = simple.get('approaches', []) if simple else []\n"
+        "md_table(rows, [\n"
+        "    ('approche', 'Approche'),\n"
+        "    ('accuracy', 'Accuracy'),\n"
+        "    ('recall_pneumonia', 'Recall pneumonie'),\n"
+        "    ('f1_macro', 'F1 macro'),\n"
+        "    ('roc_auc', 'ROC-AUC'),\n"
+        "])"
+    )
+    code(
+        "cv = load_json('report/cv_results.json')\n"
+        "rows = []\n"
+        "if cv:\n"
+        "    for name, data in cv.get('approaches', {}).items():\n"
+        "        agg = data.get('aggregated', {})\n"
+        "        rows.append({\n"
+        "            'approche': name,\n"
+        "            'accuracy': round(agg.get('accuracy_mean', 0), 4),\n"
+        "            'recall_pneumonia': round(agg.get('recall_pneumonia_mean', 0), 4),\n"
+        "            'f1_macro': round(agg.get('macro_f1_mean', 0), 4),\n"
+        "            'roc_auc': round(agg.get('roc_auc_mean', 0), 4),\n"
+        "            'average_precision': round(agg.get('average_precision_mean', 0), 4),\n"
+        "        })\n"
+        "md_table(rows, [\n"
+        "    ('approche', 'Approche'),\n"
+        "    ('accuracy', 'Accuracy moyenne'),\n"
+        "    ('recall_pneumonia', 'Recall pneumonie'),\n"
+        "    ('f1_macro', 'F1 macro'),\n"
+        "    ('roc_auc', 'ROC-AUC'),\n"
+        "    ('average_precision', 'Average Precision'),\n"
+        "])"
+    )
+    code("show('notebooks/outputs/08_final_comparison/compare_metrics.png', 'Comparaison des metriques')")
+    code("show('notebooks/outputs/07_cross_validation/boxplots.png', 'Stabilite des folds')")
 
     md(
-        "## 6. Analyse d'erreurs\n\n"
+        "## 6. Mutations et impact sur le dataset\n\n"
+        "Les mutations sont des augmentations d'images appliquees uniquement au "
+        "jeu d'entrainement. Elles ne creent pas de nouveaux patients reels : "
+        "elles exposent le modele a des variations plausibles d'exposition, "
+        "luminosite et contraste. Le jeu de validation et le "
+        "test officiel restent non augmentes afin de mesurer la generalisation.\n\n"
+        "Transformations retirees/interdites : miroir horizontal, car il inverse "
+        "l'asymetrie anatomique du thorax et du coeur ; miroir vertical, car il "
+        "produit une radiographie medicalement incoherente ; translation, flou "
+        "et bruit, car ils peuvent rendre certaines radios moins lisibles ou "
+        "introduire des artefacts non controles dans ce projet."
+    )
+
+    md(
+        "## Reponses synthetiques aux questions\n\n"
+        "**Q1. Detection binaire.** La decision finale doit regarder le recall PNEUMONIA "
+        "avant l'accuracy : un faux negatif est plus couteux medicalement.\n\n"
+        "**Q2. Cross-validation vs split simple.** Si les moyennes CV divergent fortement "
+        "du simple split, on privilegie la conclusion CV pour le choix d'hyperparametres "
+        "et on garde le test officiel pour l'evaluation finale unique.\n\n"
+        "**Q3. VIRUS vs BACTERIA.** Les sous-types servent a controler la preparation "
+        "du train et a analyser les erreurs. En mode binaire, ils restent regroupes "
+        "dans PNEUMONIA pour l'entrainement, mais les quotas de preparation peuvent "
+        "rester separes.\n\n"
+        "**Q4. Choix final.** Le meilleur candidat est celui qui maximise d'abord le "
+        "recall PNEUMONIA, puis le F1 macro, puis l'accuracy, avec un temps de calcul "
+        "acceptable et un checkpoint sauvegarde."
+    )
+    code(
+        "status = load_json('report/project_status.json')\n"
+        "policy = status.get('augmentation_policy', {}) if status else {}\n"
+        "rows = [{'autorisee': item} for item in policy.get('autorisees', [])]\n"
+        "md_table(rows, [('autorisee', 'Mutations autorisees')])\n"
+        "rows = [{'interdite': item} for item in policy.get('interdites', [])]\n"
+        "md_table(rows, [('interdite', 'Mutations interdites')])"
+    )
+
+    md(
+        "## 7. Analyse d'erreurs\n\n"
         "Le notebook 09 doit montrer des faux negatifs et faux positifs, puis "
         "discuter les biais possibles : resolution, artefacts, population pediatrique, "
         "source unique et sous-typage virus/bacterie."
     )
-    code("show('outputs/09_failure_analysis/false_negatives.png', 'Faux negatifs')")
-    code("show('outputs/09_failure_analysis/false_positives.png', 'Faux positifs')")
+    code("show('notebooks/outputs/09_failure_analysis/false_negatives.png', 'Faux negatifs')")
+    code("show('notebooks/outputs/09_failure_analysis/false_positives.png', 'Faux positifs')")
 
     md(
-        "## 7. Limites et perspectives\n\n"
+        "## 8. Limites et perspectives\n\n"
         "- Dataset modeste, pediatrique et monocentrique.\n"
         "- La resolution d'entree est un compromis cout/detail.\n"
         "- Le CNN from-scratch est couteux ; numpy/numba aident mais ne remplacent pas "
@@ -128,7 +239,7 @@ def _build_master_notebook(output_path: Path) -> Path:
     )
 
     md(
-        "## 8. Annexes\n\n"
+        "## 9. Annexes\n\n"
         "- Installation : `docs/INSTALL.md`.\n"
         "- Metrics : `docs/METRICS.md`.\n"
         "- Reproductibilite : `docs/REPRODUCIBILITY.md`.\n"

@@ -250,6 +250,37 @@ class ReLULayer:
         return cls()
 
 
+class GlobalAveragePoolingLayer:
+    def forward(self, input_data):
+        X = np.asarray(input_data, dtype=float)
+        self.input_shape = X.shape
+        return X.mean(axis=(1, 2))
+
+    def backward(self, output_gradient):
+        dO = np.asarray(output_gradient, dtype=float)
+        _, H, W = self.input_shape
+        return np.ones(self.input_shape, dtype=float) * dO[:, None, None] / (H * W)
+
+    def update(self, learning_rate):
+        pass
+
+    def zero_grad(self):
+        pass
+
+    def accumulate_grad(self):
+        pass
+
+    def update_accumulated(self, learning_rate):
+        pass
+
+    def get_config(self):
+        return {}
+
+    @classmethod
+    def from_config(cls, cfg):
+        return cls()
+
+
 class FullyConnectedLayer:
     def __init__(self, input_size, output_size):
         self.input_size = input_size

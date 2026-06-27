@@ -41,7 +41,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
         }
         const reader = new FileReader();
         reader.onload = () => setUploadedImage(String(reader.result || ""));
-        reader.onerror = () => setError("Could not read selected image.");
+        reader.onerror = () => setError("Impossible de lire l'image sélectionnée.");
         reader.readAsDataURL(file);
     };
 
@@ -52,7 +52,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
         try {
             const imageData = dataset === "mnist" ? canvasRef.current?.toDataURL() : uploadedImage;
             if (!imageData) {
-                throw new Error(dataset === "mnist" ? "Draw a digit before predicting." : "Select a chest X-ray image before predicting.");
+                throw new Error(dataset === "mnist" ? "Dessine un chiffre avant de prédire." : "Sélectionne une radiographie thoracique avant de prédire.");
             }
             const response = await predictDigit({
                 model_base_path: modelPath,
@@ -66,7 +66,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
             setPrediction(response);
             onPredict?.();
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Prediction failed.");
+            setError(cause instanceof Error ? cause.message : "La prédiction a échoué.");
         } finally {
             setLoading(false);
         }
@@ -78,13 +78,13 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4" />
-                    Predict
+                    Prédiction
                 </CardTitle>
-                <CardDescription>Upload a chest X-ray or use the MNIST drawing mode for legacy checkpoints.</CardDescription>
+                <CardDescription>Charge une radiographie thoracique ou utilise le dessin MNIST pour les anciens checkpoints.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="grid gap-2">
-                    <Label>Model path</Label>
+                    <Label>Chemin du modèle</Label>
                     <Input value={modelPath} onChange={(event) => onModelPathChange(event.target.value)} />
                 </div>
 
@@ -94,7 +94,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                         <Select
                             value={dataset}
                             options={[
-                                { value: "pneumonia", label: "Chest X-Ray" },
+                                { value: "pneumonia", label: "Radiographies thoraciques" },
                                 { value: "mnist", label: "MNIST" },
                             ]}
                             onChange={(event) => {
@@ -128,10 +128,10 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                     </div>
                     {dataset === "pneumonia" ? (
                         <div className="grid gap-2">
-                            <Label>Image size</Label>
+                            <Label>Taille d'image</Label>
                             <Input
                                 type="number"
-                                min={16}
+                                min={24}
                                 value={pneumoniaImageSize}
                                 onChange={(event) => setPneumoniaImageSize(Number(event.target.value) || 64)}
                             />
@@ -145,14 +145,14 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                         checked={reuseCachedModel}
                         onChange={(event) => setReuseCachedModel(event.target.checked)}
                     />
-                    Reuse cached model (faster)
+                    Réutiliser le modèle en cache
                 </label>
 
                 {dataset === "mnist" ? (
                     <DrawingCanvas ref={canvasRef} />
                 ) : (
                     <div className="grid gap-3">
-                        <Label>Chest X-ray image</Label>
+                        <Label>Image de radiographie thoracique</Label>
                         <Input
                             type="file"
                             accept="image/png,image/jpeg,image/jpg"
@@ -161,7 +161,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                         {uploadedImage ? (
                             <img
                                 src={uploadedImage}
-                                alt="Selected chest X-ray"
+                                alt="Radiographie sélectionnée"
                                 className="max-h-[360px] w-full rounded-md border border-border bg-black object-contain"
                             />
                         ) : null}
@@ -170,7 +170,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
 
                 <div className="flex flex-wrap gap-2">
                     <Button onClick={runPrediction} disabled={loading}>
-                        {loading ? "Predicting..." : "Predict"}
+                        {loading ? "Prédiction en cours..." : "Prédire"}
                     </Button>
                     {dataset === "mnist" ? (
                         <Button
@@ -181,7 +181,7 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
                                 setError(null);
                             }}
                         >
-                            Clear Canvas
+                            Effacer le dessin
                         </Button>
                     ) : null}
                 </div>
@@ -192,19 +192,19 @@ export function PredictSection({ modelPath, onModelPathChange, onPredict }: Pred
 
                 {prediction ? (
                     <div className="space-y-3 rounded-md border border-border p-4">
-                        <p className="text-sm"><strong>Backend:</strong> {prediction.backend}</p>
-                        <p className="text-sm"><strong>Dataset:</strong> {prediction.dataset === "pneumonia" ? "Chest X-Ray" : "MNIST"}</p>
-                        <p className="text-sm"><strong>Prediction:</strong> {prediction.predicted_class_name}</p>
+                        <p className="text-sm"><strong>Moteur de calcul :</strong> {prediction.backend}</p>
+                        <p className="text-sm"><strong>Jeu de données :</strong> {prediction.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}</p>
+                        <p className="text-sm"><strong>Prédiction :</strong> {prediction.predicted_class_name}</p>
                         <div className="grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-start">
                             <img
                                 src={prediction.preprocessed_image_data}
-                                alt="Preprocessed model input"
+                                alt="Entrée prétraitée du modèle"
                                 className="h-[140px] w-[140px] rounded-md border border-border bg-black object-contain [image-rendering:pixelated]"
                             />
                             <div className="text-xs text-muted-foreground">
-                                <p className="font-medium text-foreground">Model Input Preview</p>
-                                <p>Converted to grayscale, resized, then normalized for the CNN.</p>
-                                <p className="mt-1 font-mono">Tensor shape: [1, {prediction.dataset === "pneumonia" ? pneumoniaImageSize : 28}, {prediction.dataset === "pneumonia" ? pneumoniaImageSize : 28}]</p>
+                                <p className="font-medium text-foreground">Aperçu de l'entrée du modèle</p>
+                                <p>Conversion en niveaux de gris, redimensionnement puis normalisation pour le CNN.</p>
+                                <p className="mt-1 font-mono">Forme du tenseur : [1, {prediction.dataset === "pneumonia" ? pneumoniaImageSize : 28}, {prediction.dataset === "pneumonia" ? pneumoniaImageSize : 28}]</p>
                             </div>
                         </div>
                         <div className="space-y-2">

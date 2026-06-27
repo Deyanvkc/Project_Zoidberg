@@ -26,7 +26,7 @@ export function CheckpointsSection({ modelPath, onSelectModelPath }: Checkpoints
             const response = await fetchCheckpoints();
             setItems(response.items);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Failed to load checkpoints.");
+            setError(cause instanceof Error ? cause.message : "Impossible de charger les checkpoints.");
         } finally {
             setLoading(false);
         }
@@ -48,17 +48,17 @@ export function CheckpointsSection({ modelPath, onSelectModelPath }: Checkpoints
                     <FolderTree className="h-4 w-4" />
                     Checkpoints
                 </CardTitle>
-                <CardDescription>Browse available checkpoints and push one into all model-path fields.</CardDescription>
+                <CardDescription>Parcours les checkpoints disponibles et sélectionne celui utilisé par les pages du dashboard.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="flex flex-wrap items-end gap-2">
                     <div className="min-w-[220px] flex-1 space-y-2">
-                        <Label>Filter</Label>
-                        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search checkpoint name" />
+                        <Label>Filtre</Label>
+                        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un checkpoint" />
                     </div>
                     <Button variant="outline" onClick={loadCheckpoints} disabled={loading}>
                         <RefreshCw className="h-4 w-4" />
-                        {loading ? "Refreshing" : "Refresh"}
+                        {loading ? "Rafraîchissement" : "Rafraîchir"}
                     </Button>
                 </div>
 
@@ -68,7 +68,7 @@ export function CheckpointsSection({ modelPath, onSelectModelPath }: Checkpoints
 
                 <div className="max-h-[32rem] min-h-[8rem] space-y-2 overflow-auto rounded-md border border-border p-2">
                     {filtered.length === 0 ? (
-                        <p className="px-2 py-3 text-sm text-muted-foreground">No checkpoint found.</p>
+                        <p className="px-2 py-3 text-sm text-muted-foreground">Aucun checkpoint trouvé.</p>
                     ) : (
                         filtered.map((path) => {
                             const selected = path === `${modelPath}.json` || path === modelPath;
