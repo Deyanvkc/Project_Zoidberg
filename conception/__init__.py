@@ -2,8 +2,7 @@
 
 Ces scripts continuent de fonctionner pendant la phase de migration vers
 ``src/``. Ils délèguent aux modèles ``src.models.baseline`` et
-``src.models.mlp`` ainsi qu'aux helpers ``src._legacy.*`` et
-``src.dataset._legacy_*``.
+``src.models.mlp`` ainsi qu'aux helpers ``src._legacy.*``.
 
 À terme, ces scripts seront remplacés par les CLI wrappers de ``scripts/``.
 """

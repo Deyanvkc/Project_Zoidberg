@@ -81,8 +81,9 @@ def plot_confusion_matrix(
     for i in range(n):
         for j in range(n):
             value = arr[i, j]
+            display_val = value if normalize else int(value)
             ax.text(
-                j, i, format(value, fmt),
+                j, i, format(display_val, fmt),
                 ha="center", va="center",
                 color="white" if value > threshold else "black",
                 fontsize=10,
