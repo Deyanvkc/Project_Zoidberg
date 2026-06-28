@@ -1,0 +1,40 @@
+{
+  "protocol": "re-split poole stratifie (train+test officiels fusionnes) — evaluation IN-DISTRIBUTION sur 1168 images",
+  "image_size": 96,
+  "n_models_ensemble": 3,
+  "seed": 42,
+  "test_indistribution": {
+    "accuracy": 0.9606,
+    "pneumonia_recall": 0.9801,
+    "normal_recall": 0.9079,
+    "macro_f1": 0.9494,
+    "roc_auc": 0.9804,
+    "confusion_matrix": [
+      [
+        286,
+        29
+      ],
+      [
+        17,
+        836
+      ]
+    ]
+  },
+  "single_model": {
+    "accuracy": 0.9461,
+    "pneumonia_recall": 0.9742,
+    "normal_recall": 0.8698,
+    "macro_f1": 0.9302,
+    "roc_auc": 0.9751,
+    "confusion_matrix": [
+      [
+        274,
+        41
+      ],
+      [
+        22,
+        831
+      ]
+    ]
+  }
+}

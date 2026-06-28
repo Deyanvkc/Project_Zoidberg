@@ -97,6 +97,16 @@ Décisions prises à l'issue de l'analyse exploratoire :
 1. **Conversion en niveaux de gris** (`Image.convert('L')`) — la couleur n'apporte rien sur radiographie.
 2. **Redimensionnement** à 64×64 par défaut pour LR/MLP/CNN from-scratch.
 3. **Normalisation** par division par 255 → ∈ [0, 1].
+   *Pourquoi ça accélère la convergence :* les pixels bruts sont dans [0, 255].
+   Avec des entrées de cette amplitude, la combinaison linéaire `w·x + b`
+   produit des pré-activations énormes qui **saturent** la sigmoïde (gradient
+   ≈ 0) et font **exploser** les gradients dans les couches denses ; il faut
+   alors un `learning rate` minuscule pour ne pas diverger. Ramener les pixels
+   dans [0, 1] met toutes les features à la même échelle : la surface de perte
+   est mieux **conditionnée** (courbures comparables selon les axes), donc la
+   descente de gradient prend des pas équilibrés et atteint le minimum en
+   nettement moins d'epochs. C'est le même principe que la standardisation
+   amont de la PCA — un préalable numérique, pas une option esthétique.
 4. **Augmentation** cohérente médicalement (`src/dataset/augmentation.py`) :
    - rotations légères (jusqu'à ±10° dans le script CNN)
    - translations (jusqu'à ±4 px dans le script CNN)

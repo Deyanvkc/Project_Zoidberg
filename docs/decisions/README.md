@@ -25,15 +25,15 @@ ailleurs dans le projet.
 Brièvement les options qu'on a écartées et pourquoi.
 ```
 
-## ADRs prévus
+## ADRs
 
 | Numéro | Titre | Statut |
 |---|---|---|
-| ADR-001 | From-scratch (pas de PyTorch / TensorFlow) | À écrire |
-| ADR-002 | 3 algorithmes : LR, MLP, CNN | À écrire |
-| ADR-003 | POO partout | À écrire |
-| ADR-004 | MNIST en validation intermédiaire pour le CNN | À écrire |
-| ADR-005 | FastAPI + SSE plutôt que WebSocket / polling | À écrire |
-| ADR-006 | React feature-based plutôt que composants plats | À écrire |
-| ADR-007 | Format JSON `format_version: 2` plutôt que pickle | À écrire |
-| ADR-008 | Numba/CUDA plutôt que CuPy ou JAX | À écrire |
+| [ADR-001](ADR-001-from-scratch.md) | From-scratch (pas de PyTorch / TensorFlow) | ✅ Accepté |
+| [ADR-002](ADR-002-algorithmes.md) | 5 algorithmes : LR, MLP, CNN, cascade, SOM | ✅ Accepté |
+| [ADR-003](ADR-003-poo.md) | POO : le code dur dans `src/`, les notebooks orchestrent | ✅ Accepté |
+| [ADR-004](ADR-004-mnist-validation.md) | MNIST en validation intermédiaire pour le CNN | ✅ Accepté |
+| [ADR-005](ADR-005-fastapi-sse.md) | FastAPI + SSE plutôt que WebSocket / polling | ✅ Accepté |
+| [ADR-006](ADR-006-react-feature-based.md) | React feature-based plutôt que composants plats | ✅ Accepté |
+| [ADR-007](ADR-007-json-persistence.md) | Checkpoints JSON versionnés plutôt que pickle | ✅ Accepté |
+| [ADR-008](ADR-008-gpu-numba-cupy.md) | Accélération GPU : Numba visé, CuPy opérationnel (Python 3.13+) | ✅ Accepté |

@@ -154,7 +154,7 @@ def _load_split(
             progress_callback(Path(root).name, count, count)
         return d["X"], d["y"]
 
-    X, y = _decode_split(root, image_size, n_classes, limit, augment, balance, seed, progress_callback)
+    X, y = _decode_split(root, image_size, label_mode, limit, augment, balance, seed, progress_callback)
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, X=X, y=y)
     print(f"[cache] écrit {cache.name} ({X.nbytes // 1_000_000} Mo) — runs suivants instantanés")
@@ -191,11 +191,12 @@ def main(argv=None):
     print(f"[setup] device={args.device} image_size={args.image_size} "
           f"epochs={args.epochs} batch={args.batch_size} lr={args.learning_rate}")
     use_cache = not args.no_cache
+    label_mode = "trinary" if args.n_classes == 3 else "binary"
     print("[load] train ...")
-    Xtr, ytr = _load_split(data / "train", args.image_size, args.n_classes,
+    Xtr, ytr = _load_split(data / "train", args.image_size, label_mode,
                            args.train_limit, args.augment, args.balance, args.seed, use_cache)
     print("[load] test ...")
-    Xte, yte = _load_split(data / "test", args.image_size, args.n_classes,
+    Xte, yte = _load_split(data / "test", args.image_size, label_mode,
                            args.test_limit, False, None, args.seed, use_cache)
     print(f"[data] train={Xtr.shape} test={Xte.shape}")
 

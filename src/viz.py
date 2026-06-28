@@ -197,6 +197,7 @@ def plot_training_curves(
     ax.tick_params(axis="y", labelcolor=color_loss)
     ax.grid(alpha=0.3)
 
+    ax_right = None
     if accuracies:
         ax_right = ax.twinx()
         color_acc = "tab:blue"
@@ -206,6 +207,142 @@ def plot_training_curves(
         ax_right.tick_params(axis="y", labelcolor=color_acc)
         ax_right.set_ylim(0, 1.05)
 
-    if title:
-        ax.set_title(title)
+    # Legende combinee des deux axes : un twinx cree un axe separe, donc sans
+    # fusion des handles la legende de l'accuracy masquerait celle de la loss.
+    handles, labels = ax.get_legend_handles_labels()
+    if ax_right is not None:
+        h2, l2 = ax_right.get_legend_handles_labels()
+        handles += h2
+        labels += l2
+    if handles:
+        ax.legend(handles, labels, loc="upper center", ncol=2, framealpha=0.9)
+
+    ax.set_title(title or "Courbes d'entrainement — perte (train) & accuracy (test)")
+    return ax
+
+
+# =====================================================================
+# Repartition des classes
+# =====================================================================
+
+def plot_class_distribution(
+    counts,
+    class_names: Sequence[str] | None = None,
+    ax: plt.Axes | None = None,
+    title: str | None = None,
+) -> plt.Axes:
+    """Diagramme en barres de la repartition des classes (deteste le desequilibre).
+
+    Args:
+        counts: dict ``{label: effectif}`` ou sequence d'effectifs indexes par classe.
+        class_names: noms lisibles (ex. ["NORMAL", "PNEUMONIA"]).
+    """
+    if isinstance(counts, dict):
+        labels = sorted(counts.keys())
+        values = [counts[k] for k in labels]
+    else:
+        values = list(counts)
+        labels = list(range(len(values)))
+    names = list(class_names) if class_names is not None else [str(lab) for lab in labels]
+
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 4))
+    total = sum(values) or 1
+    palette = ["tab:green", "tab:red", "tab:orange", "tab:blue"]
+    bars = ax.bar(names, values, color=palette[:len(values)], label="effectif")
+    for bar, value in zip(bars, values):
+        ax.text(bar.get_x() + bar.get_width() / 2, value, f"{value}\n({value / total:.0%})",
+                ha="center", va="bottom", fontsize=9)
+    ax.set_xlabel("Classe")
+    ax.set_ylabel("Nombre d'images")
+    ax.set_title(title or "Repartition des classes")
+    ax.legend(loc="upper right", framealpha=0.9)
+    ax.margins(y=0.15)
+    return ax
+
+
+# =====================================================================
+# Grille d'exemples d'augmentation
+# =====================================================================
+
+def plot_augmentation_grid(
+    images,
+    titles: Sequence[str] | None = None,
+    ncols: int = 4,
+    title: str | None = None,
+    cmap: str = "gray",
+):
+    """Grille d'images (ex. variantes d'augmentation d'une meme radio).
+
+    Args:
+        images: sequence de tableaux 2D ``(H, W)`` ou ``(1, H, W)``.
+    """
+    imgs = [np.asarray(im).squeeze() for im in images]
+    n = len(imgs)
+    ncols = max(1, min(ncols, n))
+    nrows = (n + ncols - 1) // ncols
+    fig, axes = plt.subplots(nrows, ncols, figsize=(3 * ncols, 3 * nrows))
+    axes = np.atleast_1d(axes).ravel()
+    for i, ax in enumerate(axes):
+        if i < n:
+            ax.imshow(imgs[i], cmap=cmap)
+            if titles is not None and i < len(titles):
+                ax.set_title(titles[i], fontsize=9)
+        ax.axis("off")
+    fig.suptitle(title or "Exemples d'augmentation (train uniquement)", fontsize=12)
+    fig.tight_layout()
+    return fig
+
+
+# =====================================================================
+# Projection PCA 2D
+# =====================================================================
+
+def plot_pca_scatter(
+    X_2d,
+    y,
+    class_names: Sequence[str] | None = None,
+    ax: plt.Axes | None = None,
+    title: str | None = None,
+) -> plt.Axes:
+    """Nuage des deux premieres composantes principales, colore par classe."""
+    X_2d = np.asarray(X_2d)
+    y = np.asarray(y)
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 5))
+    palette = ["tab:green", "tab:red", "tab:orange", "tab:blue"]
+    for i, c in enumerate(sorted(set(y.tolist()))):
+        mask = y == c
+        name = class_names[c] if class_names is not None and c < len(class_names) else f"classe {c}"
+        ax.scatter(X_2d[mask, 0], X_2d[mask, 1], s=8, alpha=0.5,
+                   color=palette[i % len(palette)], label=name)
+    ax.set_xlabel("PC1")
+    ax.set_ylabel("PC2")
+    ax.set_title(title or "Projection PCA (2 premieres composantes)")
+    ax.legend(loc="best", framealpha=0.9)
+    return ax
+
+
+# =====================================================================
+# Courbe de validation (train vs val selon un hyperparametre)
+# =====================================================================
+
+def plot_validation_curve(
+    param_values,
+    train_scores,
+    val_scores,
+    param_name: str = "hyperparametre",
+    ax: plt.Axes | None = None,
+    title: str | None = None,
+) -> plt.Axes:
+    """Score train vs validation selon un hyperparametre (sur/sous-apprentissage)."""
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7, 4))
+    ax.plot(param_values, train_scores, marker="o", linewidth=2, color="tab:blue", label="train")
+    ax.plot(param_values, val_scores, marker="s", linewidth=2, color="tab:orange", label="validation")
+    ax.set_xlabel(param_name)
+    ax.set_ylabel("Score")
+    ax.set_title(title or f"Courbe de validation selon {param_name}")
+    ax.grid(alpha=0.3)
+    ax.legend(loc="best", framealpha=0.9)
     return ax

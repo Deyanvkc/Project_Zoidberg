@@ -1,0 +1,211 @@
+{
+  "model": "fast_cnn_64 (from-scratch numpy/cupy)",
+  "selection": {
+    "policy": "best validation balanced accuracy (mean per-class recall), tie-break PNEUMONIA recall",
+    "selected_epoch": 34,
+    "val_balanced_accuracy_at_selection": 0.9579126741507609,
+    "val_pneumonia_recall_at_selection": 0.9655765920826161,
+    "val_normal_recall_at_selection": 0.9502487562189055,
+    "val_accuracy_at_selection": 0.9616368286445013,
+    "val_ratio": 0.15,
+    "split_policy": "stratified_train_val_split sur le train officiel (test réservé)"
+  },
+  "test_at_threshold_0.5": {
+    "threshold": 0.5,
+    "accuracy": 0.8269230769230769,
+    "confusion_matrix": [
+      [
+        140,
+        94
+      ],
+      [
+        14,
+        376
+      ]
+    ],
+    "precision_recall_f1": {
+      "per_class": {
+        "0": {
+          "precision": 0.9090909090909091,
+          "recall": 0.5982905982905983,
+          "f1": 0.7216494845360825,
+          "support": 234
+        },
+        "1": {
+          "precision": 0.8,
+          "recall": 0.9641025641025641,
+          "f1": 0.8744186046511628,
+          "support": 390
+        }
+      },
+      "macro_avg": {
+        "precision": 0.8545454545454545,
+        "recall": 0.7811965811965812,
+        "f1": 0.7980340445936227
+      },
+      "weighted_avg": {
+        "precision": 0.8409090909090909,
+        "recall": 0.8269230769230769,
+        "f1": 0.8171301846080077
+      }
+    },
+    "pneumonia_recall": 0.9641025641025641,
+    "pneumonia_precision": 0.8,
+    "normal_recall": 0.5982905982905983,
+    "macro_f1": 0.7980340445936227,
+    "classification_report": {
+      "accuracy": 0.8269230769230769,
+      "n_samples": 624,
+      "n_classes": 2,
+      "confusion_matrix": [
+        [
+          140,
+          94
+        ],
+        [
+          14,
+          376
+        ]
+      ],
+      "per_class": {
+        "0": {
+          "precision": 0.9090909090909091,
+          "recall": 0.5982905982905983,
+          "f1": 0.7216494845360825,
+          "support": 234
+        },
+        "1": {
+          "precision": 0.8,
+          "recall": 0.9641025641025641,
+          "f1": 0.8744186046511628,
+          "support": 390
+        }
+      },
+      "macro_avg": {
+        "precision": 0.8545454545454545,
+        "recall": 0.7811965811965812,
+        "f1": 0.7980340445936227
+      },
+      "weighted_avg": {
+        "precision": 0.8409090909090909,
+        "recall": 0.8269230769230769,
+        "f1": 0.8171301846080077
+      },
+      "roc_auc": 0.9034078457155372,
+      "average_precision": 0.9299698081940714,
+      "class_names": [
+        "0",
+        "1"
+      ]
+    }
+  },
+  "test_at_tuned_threshold": {
+    "threshold": 0.34,
+    "accuracy": 0.8092948717948718,
+    "confusion_matrix": [
+      [
+        123,
+        111
+      ],
+      [
+        8,
+        382
+      ]
+    ],
+    "precision_recall_f1": {
+      "per_class": {
+        "0": {
+          "precision": 0.9389312977099237,
+          "recall": 0.5256410256410257,
+          "f1": 0.673972602739726,
+          "support": 234
+        },
+        "1": {
+          "precision": 0.7748478701825557,
+          "recall": 0.9794871794871794,
+          "f1": 0.8652321630804077,
+          "support": 390
+        }
+      },
+      "macro_avg": {
+        "precision": 0.8568895839462397,
+        "recall": 0.7525641025641026,
+        "f1": 0.7696023829100669
+      },
+      "weighted_avg": {
+        "precision": 0.8363791555053188,
+        "recall": 0.8092948717948718,
+        "f1": 0.793509827952652
+      }
+    },
+    "pneumonia_recall": 0.9794871794871794,
+    "pneumonia_precision": 0.7748478701825557,
+    "normal_recall": 0.5256410256410257,
+    "macro_f1": 0.7696023829100669,
+    "classification_report": {
+      "accuracy": 0.8092948717948718,
+      "n_samples": 624,
+      "n_classes": 2,
+      "confusion_matrix": [
+        [
+          123,
+          111
+        ],
+        [
+          8,
+          382
+        ]
+      ],
+      "per_class": {
+        "0": {
+          "precision": 0.9389312977099237,
+          "recall": 0.5256410256410257,
+          "f1": 0.673972602739726,
+          "support": 234
+        },
+        "1": {
+          "precision": 0.7748478701825557,
+          "recall": 0.9794871794871794,
+          "f1": 0.8652321630804077,
+          "support": 390
+        }
+      },
+      "macro_avg": {
+        "precision": 0.8568895839462397,
+        "recall": 0.7525641025641026,
+        "f1": 0.7696023829100669
+      },
+      "weighted_avg": {
+        "precision": 0.8363791555053188,
+        "recall": 0.8092948717948718,
+        "f1": 0.793509827952652
+      },
+      "roc_auc": 0.9034078457155372,
+      "average_precision": 0.9299698081940714,
+      "class_names": [
+        "0",
+        "1"
+      ]
+    }
+  },
+  "threshold_independent_test": {
+    "roc_auc": 0.9034078457155372,
+    "average_precision": 0.9299698081940714
+  },
+  "tuned_threshold": {
+    "target_recall": 0.97,
+    "threshold": 0.34
+  },
+  "hyperparams": {
+    "epochs_max": 60,
+    "epochs_ran": 34,
+    "batch_size": 32,
+    "lr0": 0.01,
+    "lr_decay": 0.97,
+    "image_size": 64,
+    "balance": "oversample+jitter",
+    "seed": 42,
+    "device": "gpu"
+  },
+  "checkpoint": "checkpoints\\cnn\\cnn_pneumonia_best.json"
+}

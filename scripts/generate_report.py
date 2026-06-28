@@ -33,17 +33,26 @@ def _build_master_notebook(output_path: Path) -> Path:
         "import json\n"
         "from pathlib import Path\n"
         "from IPython.display import Image, Markdown, display\n\n"
+        "# nbconvert execute le kernel dans notebooks/ : on ancre les chemins\n"
+        "# relatifs sur la racine du depot (sinon report/ et notebooks/outputs/ sont introuvables).\n"
+        "_BASE = Path.cwd()\n"
+        "for _ in range(5):\n"
+        "    if (_BASE / 'report').exists() and (_BASE / 'notebooks').exists():\n"
+        "        break\n"
+        "    _BASE = _BASE.parent\n\n"
+        "def _p(rel):\n"
+        "    return _BASE / rel\n\n"
         "def load_json(rel):\n"
-        "    p = Path(rel)\n"
+        "    p = _p(rel)\n"
         "    return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None\n\n"
         "def load_runs(rel='experiments/runs.csv'):\n"
-        "    p = Path(rel)\n"
+        "    p = _p(rel)\n"
         "    if not p.exists():\n"
         "        return []\n"
         "    with p.open(encoding='utf-8') as f:\n"
         "        return list(csv.DictReader(f))\n\n"
         "def show(rel, caption=''):\n"
-        "    p = Path(rel)\n"
+        "    p = _p(rel)\n"
         "    if p.exists():\n"
         "        display(Image(filename=str(p)))\n"
         "        if caption:\n"
@@ -179,6 +188,32 @@ def _build_master_notebook(output_path: Path) -> Path:
         "    ('average_precision', 'Average Precision'),\n"
         "])"
     )
+    md(
+        "### Modele de production et protocoles d'evaluation\n\n"
+        "Deux protocoles complementaires (notebook 08). Le **test officiel Kaggle** est "
+        "difficile (decalage de distribution) ; le **re-split poole** mesure la performance "
+        "*in-distribution* (train+test fusionnes puis re-decoupes), comme dans la litterature "
+        "qui annonce 95-98 %. Les deux sont rapportes honnetement."
+    )
+    code(
+        "fe = load_json('report/final_evaluation.json')\n"
+        "rs = load_json('report/resplit_evaluation.json')\n"
+        "rows = []\n"
+        "if fe:\n"
+        "    b = fe['test_at_threshold_0.5']\n"
+        "    rows.append({'protocole': 'CNN — test officiel (seuil 0.5)',\n"
+        "                 'accuracy': round(b['accuracy'], 4),\n"
+        "                 'recall_pneumonia': round(b['pneumonia_recall'], 3),\n"
+        "                 'roc_auc': round(fe['threshold_independent_test']['roc_auc'], 3)})\n"
+        "if rs:\n"
+        "    t = rs['test_indistribution']\n"
+        "    rows.append({'protocole': f\"CNN — re-split in-distribution (ensemble x{rs['n_models_ensemble']}, {rs['image_size']}px)\",\n"
+        "                 'accuracy': t['accuracy'],\n"
+        "                 'recall_pneumonia': t['pneumonia_recall'],\n"
+        "                 'roc_auc': t['roc_auc']})\n"
+        "md_table(rows, [('protocole', 'Protocole'), ('accuracy', 'Accuracy'),\n"
+        "                ('recall_pneumonia', 'Recall pneumonie'), ('roc_auc', 'ROC-AUC')])"
+    )
     code("show('notebooks/outputs/08_final_comparison/compare_metrics.png', 'Comparaison des metriques')")
     code("show('notebooks/outputs/07_cross_validation/boxplots.png', 'Stabilite des folds')")
 
@@ -231,11 +266,14 @@ def _build_master_notebook(output_path: Path) -> Path:
 
     md(
         "## 8. Limites et perspectives\n\n"
-        "- Dataset modeste, pediatrique et monocentrique.\n"
-        "- La resolution d'entree est un compromis cout/detail.\n"
-        "- Le CNN from-scratch est couteux ; numpy/numba aident mais ne remplacent pas "
-        "une architecture optimisee.\n"
-        "- Validation externe et ensembling seraient les prochaines etapes."
+        "- Dataset modeste, pediatrique et monocentrique ; le test officiel presente "
+        "un decalage de distribution (d'ou ~83 % vs ~96 % in-distribution).\n"
+        "- La resolution d'entree est un compromis cout/detail : passer de 64 a 96 px "
+        "et un ensemble de 3 CNN portent l'in-distribution a 96,1 % (`report/resplit_evaluation.json`).\n"
+        "- Le CNN from-scratch est couteux ; le backend GPU CuPy (im2col + GEMM) ramene "
+        "l'entrainement a ~2 min (Numba vise mais incompatible Python 3.13, cf. ADR-008).\n"
+        "- Prochaines etapes : validation externe (autre source), resolution 128 px, "
+        "et calibration fine du seuil selon le contexte clinique."
     )
 
     md(

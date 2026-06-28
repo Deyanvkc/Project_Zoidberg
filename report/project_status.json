@@ -1,5 +1,4 @@
 {
-  "created_at": "2026-06-26T14:33:27.283968+00:00",
   "requirements_source": "project-requirements.pdf",
   "grading_source": "grading-criteria.txt",
   "items": [
@@ -34,19 +33,24 @@
       "status": "ok"
     },
     {
-      "label": "Validation croisée",
+      "label": "Validation croisée k=5",
       "path": "report/cv_results.json",
-      "status": "missing"
+      "status": "ok"
     },
     {
       "label": "Comparaison train/test simple",
       "path": "report/simple_split_results.json",
-      "status": "missing"
+      "status": "ok"
     },
     {
-      "label": "Évaluation finale",
+      "label": "Évaluation finale CNN (test officiel)",
       "path": "report/final_evaluation.json",
-      "status": "missing"
+      "status": "ok"
+    },
+    {
+      "label": "Checkpoint CNN de production",
+      "path": "checkpoints/cnn/cnn_pneumonia_best.json",
+      "status": "ok"
     },
     {
       "label": "Documentation dataset",
@@ -61,6 +65,16 @@
     {
       "label": "Documentation augmentations",
       "path": "docs/DATA_AUGMENTATION.md",
+      "status": "ok"
+    },
+    {
+      "label": "Pertinence des algorithmes",
+      "path": "docs/PERTINENCE.md",
+      "status": "ok"
+    },
+    {
+      "label": "ADR (décisions d'architecture)",
+      "path": "docs/decisions/ADR-001-from-scratch.md",
       "status": "ok"
     },
     {
@@ -88,12 +102,12 @@
     "sens_dataset": "L'augmentation ne cree pas de nouveaux patients reels. Elle produit des variantes plausibles pour regulariser l'entrainement et reduire le surapprentissage a l'exposition et au contraste."
   },
   "comparison_artifacts": {
-    "json": "report\\comparison_matrix.json",
-    "csv": "report\\comparison_matrix.csv"
+    "json": "report/comparison_matrix.json",
+    "csv": "report/comparison_matrix.csv"
   },
   "summary": {
-    "ok": 10,
-    "total": 13,
-    "percent": 76.9
+    "ok": 16,
+    "total": 16,
+    "percent": 100.0
   }
 }

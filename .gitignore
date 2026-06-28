@@ -12,6 +12,17 @@ checkpoints/*
 !checkpoints/baseline/*.json
 !checkpoints/mlp/
 !checkpoints/mlp/*.json
+!checkpoints/cnn/
+checkpoints/cnn/*
+!checkpoints/cnn/cnn_pneumonia_best.json
+!checkpoints/cnn/cnn_pneumonia_best_session.json
+!checkpoints/cnn/cnn_pneumonia_vanilla.json
+!checkpoints/cnn/cnn_pneumonia_aug.json
+!checkpoints/cnn/cnn_pneumonia_balance.json
+!checkpoints/cnn/cnn_pneumonia_aug_balance.json
+!checkpoints/cnn/flat_3classes.json
+!checkpoints/hierarchical/
+!checkpoints/hierarchical/*.json
 __pycache__
 apps/web/node_modules/
 apps/web/dist/

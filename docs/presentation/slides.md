@@ -25,7 +25,7 @@ date: "Soutenance"
 
 ## Ce qu'on a regardé (EDA)
 
-![Inventaire par classe et split](../../notebooks/outputs/01_eda_pneumonia/inventory_bar.png)
+![Inventaire par classe et split](assets/inventory_bar.png)
 
 - Résolutions très variables, médiane ≫ 64×64.
 - Risque d'**artefacts** (marqueurs R/L) → le modèle pourrait tricher.
@@ -37,7 +37,7 @@ date: "Soutenance"
 - **Interdit** : miroir horizontal/vertical (inverse l'asymétrie cardiaque).
 - **Balancing** : oversample sur le train uniquement.
 
-![Pipeline d'augmentation](../../notebooks/outputs/02_data_augmentation/pipeline_16_variations.png)
+![Pipeline d'augmentation](assets/augmentation_pipeline.png)
 
 ## Approches comparées
 
@@ -49,14 +49,14 @@ date: "Soutenance"
 
 ## SOM : structure non supervisée
 
-![SOM 12×12](../../notebooks/outputs/10_som_clustering/som_summary.png)
+![SOM 12×12](assets/som_summary.png)
 
 - **NORMAL** se sépare nettement de **PNEUMONIA**.
 - **VIRUS / BACTERIA** se mélangent → le sous-typage est la tâche difficile.
 
 ## Le bon modèle : robustesse spatiale
 
-![Invariance du CNN à la translation](../../notebooks/outputs/11_spatial_robustness/input_vs_output.png)
+![Invariance du CNN à la translation](assets/spatial_robustness.png)
 
 - On translate l'image : l'**entrée** change jusqu'à ~60 % (norme L2)…
 - …mais la **sortie CNN** bouge à peine (~0.03) : conv + pooling = invariance.
@@ -71,20 +71,20 @@ date: "Soutenance"
 
 ## Le compromis précision / coût
 
-![Benchmark de vitesse](../../notebooks/outputs/12_speed_benchmark/benchmark_summary.png)
+![Benchmark de vitesse](assets/speed_benchmark.png)
 
 - CNN ~1 000× plus lent par image que la LR → backend Numba/CUDA optionnel.
 
 ## Résultats
 
-| Approche | Accuracy | Recall PNEU | AUC | Coût |
+| Approche | Accuracy (test officiel) | Recall PNEU | ROC-AUC | Coût |
 |---|---|---|---|---|
-| LR | ~73 % | moyen | moyen | très faible |
-| MLP | ~82 % | bon | bon | faible |
-| CNN | le + élevé | le meilleur | le meilleur | élevé |
-| Cascade | — | sous-typage | — | élevé |
+| LR | 84,1 % | 0,95 | 0,93 | très faible |
+| MLP | 74,8 % | 1,00 | 0,93 | faible |
+| **CNN (aug+balance)** | **83,3 %** | 0,97 | 0,91 | élevé |
+| Cascade (3 classes) | 74,0 % | macro-F1 0,73 | — | élevé |
 
-*Chiffres exacts : K-Fold 5 plis, notebook 08.*
+*Test officiel Kaggle (624 images). CV k=5 + comparaison : notebook 08. Métriques : `report/final_evaluation.json`.*
 
 ## Conclusion
 
