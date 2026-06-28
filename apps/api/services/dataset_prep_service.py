@@ -22,6 +22,7 @@ PRESETS_PATH = REGISTRY_DIR / "presets.json"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 DEFAULT_MUTATIONS = [
     {"id": "rotation", "label": "Rotation", "enabled": False, "params": {"max_angle": 10, "p": 0.7}},
+    {"id": "zoom", "label": "Zoom", "enabled": False, "params": {"scale_min": 0.9, "scale_max": 1.1, "p": 0.5}},
     {"id": "brightness", "label": "Luminosité", "enabled": False, "params": {"min": 0.85, "max": 1.15, "p": 0.6}},
     {"id": "contrast", "label": "Contraste", "enabled": False, "params": {"min": 0.85, "max": 1.15, "p": 0.6}},
 ]
@@ -60,9 +61,10 @@ def get_preparation_progress() -> dict[str, Any]:
 
 def _dataset_root() -> Path:
     for name in ("chest_Xray", "chest_xray"):
-        candidate = REPO_ROOT / "data" / name
-        if candidate.exists():
-            return candidate
+        for parent in ("data", "dataset"):
+            candidate = REPO_ROOT / parent / name
+            if candidate.exists():
+                return candidate
     raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
 
 
@@ -130,6 +132,9 @@ def _mutation_steps(mutations: list[dict[str, Any]]) -> list[tuple[str, dict[str
             lo = float(params.pop("min", 0.85))
             hi = float(params.pop("max", 1.15))
             params["factor_range"] = (lo, hi)
+        elif mid == "zoom":
+            params["scale_min"] = float(params.get("scale_min", 0.9))
+            params["scale_max"] = float(params.get("scale_max", 1.1))
         steps.append((mid, params))
     return steps
 

@@ -73,16 +73,33 @@ export function DataPrepPage() {
     const refresh = useCallback(async () => {
         setError(null);
         try {
-            const [stats, mutationResponse, presetResponse, preparedResponse] = await Promise.all([
+            const [statsResult, mutationResult, presetResult, preparedResult] = await Promise.allSettled([
                 inspectPneumoniaDataset(),
                 getMutationOptions(),
                 getPreparationPresets(),
                 getPreparedDatasets(),
             ]);
-            setInspection(stats);
-            setMutations((current) => current.length ? current : mutationResponse.items);
-            setPrepPresets(presetResponse.items);
-            setPrepared(preparedResponse.items);
+
+            if (statsResult.status === "fulfilled") {
+                setInspection(statsResult.value);
+            } else {
+                setInspection(null);
+                // Extract error message if it's from our API fetch wrapper
+                const msg = statsResult.reason instanceof Error ? statsResult.reason.message : String(statsResult.reason);
+                setError(msg);
+            }
+
+            if (mutationResult.status === "fulfilled") {
+                setMutations((current) => current.length ? current : mutationResult.value.items);
+            }
+
+            if (presetResult.status === "fulfilled") {
+                setPrepPresets(presetResult.value.items);
+            }
+
+            if (preparedResult.status === "fulfilled") {
+                setPrepared(preparedResult.value.items);
+            }
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Impossible de charger les données.");
         }
@@ -144,7 +161,6 @@ export function DataPrepPage() {
     };
 
     const loadPreset = (preset: DataPreparationPreset) => {
-        const allowedIds = new Set(mutations.map((mutation) => mutation.id));
         setName(preset.name);
         setTargetSize(Number(preset.resize.target_size ?? 64));
         setSquareCrop(Boolean(preset.resize.square_crop));
@@ -153,7 +169,10 @@ export function DataPrepPage() {
         setDownscale(String(preset.resize.downscale_interpolation ?? "bilinear"));
         setBalance(preset.balance);
         setNClasses(preset.n_classes);
-        setMutations(preset.mutations.filter((mutation) => allowedIds.has(mutation.id)));
+        setMutations((current) => current.map((mutation) => {
+            const found = preset.mutations.find((m) => m.id === mutation.id);
+            return found ? found : { ...mutation, enabled: false };
+        }));
         setClassTargets(
             Object.fromEntries(
                 Object.entries(preset.class_targets ?? {}).map(([key, value]) => [key, String(value)]),
@@ -214,6 +233,14 @@ export function DataPrepPage() {
 
     const toggleMutation = (id: string) => {
         setMutations((items) => items.map((item) => item.id === id ? { ...item, enabled: !item.enabled } : item));
+    };
+
+    const updateMutationParam = (id: string, paramKey: string, value: number) => {
+        setMutations((items) => items.map((item) =>
+            item.id === id
+                ? { ...item, params: { ...item.params, [paramKey]: value } }
+                : item
+        ));
     };
 
     const setClassTarget = (className: string, value: string) => {
@@ -289,18 +316,34 @@ export function DataPrepPage() {
                             <InlineLabel label="Mutations disponibles" hint="Transformations aleatoires appliquees uniquement aux images d'entrainement pour rendre le modele plus robuste. Elles ne doivent pas etre appliquees au test ni a la validation." />
                             <div className="grid gap-2 md:grid-cols-2">
                                 {mutations.map((mutation) => (
-                                    <button
+                                    <div
                                         key={mutation.id}
-                                        type="button"
-                                        onClick={() => toggleMutation(mutation.id)}
-                                        className={`rounded-md border px-3 py-2 text-left transition-colors ${mutation.enabled ? "border-primary bg-primary/10" : "border-border bg-background hover:border-primary/40"}`}
+                                        className={`rounded-md border px-3 py-2 text-left transition-colors ${mutation.enabled ? "border-primary bg-primary/10" : "border-border bg-background"}`}
                                     >
-                                        <span className="flex items-center gap-1 text-sm font-medium">
-                                            {mutation.label}
-                                            <Hint text={mutationHint(mutation.id)} />
-                                        </span>
-                                        <span className="block font-mono text-xs text-muted-foreground">{JSON.stringify(mutation.params)}</span>
-                                    </button>
+                                        <div className="flex items-center gap-2 cursor-pointer" onClick={() => toggleMutation(mutation.id)}>
+                                            <input type="checkbox" checked={mutation.enabled} readOnly className="h-4 w-4 cursor-pointer" />
+                                            <span className="flex items-center gap-1 text-sm font-medium">
+                                                {mutation.label}
+                                                <Hint text={mutationHint(mutation.id)} />
+                                            </span>
+                                        </div>
+                                        {mutation.enabled && (
+                                            <div className="mt-3 grid grid-cols-2 gap-2">
+                                                {Object.entries(mutation.params).map(([key, value]) => (
+                                                    <div key={key} className="flex flex-col gap-1">
+                                                        <label className="text-xs text-muted-foreground capitalize">{key}</label>
+                                                        <Input
+                                                            type="number"
+                                                            step={["p", "min", "max"].includes(key) ? 0.05 : 1}
+                                                            value={value as number}
+                                                            onChange={(e) => updateMutationParam(mutation.id, key, parseFloat(e.target.value) || 0)}
+                                                            className="h-8 text-sm"
+                                                        />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
                                 ))}
                             </div>
                         </div>
