@@ -1058,6 +1058,8 @@ class TrainingManager:
             resume_from_disk = bool(payload.get("resume_from_disk", False))
 
             dataset_choice = str(payload.get("dataset", "mnist"))
+            algorithm = str(payload.get("algorithm", "custom_cnn"))
+            mlp_hidden_size = int(payload.get("mlp_hidden_size", 32))
             pneumonia_augment = bool(payload.get("pneumonia_augment", False))
             pneumonia_balance = str(payload.get("pneumonia_balance", "none"))
             pneumonia_image_size = int(payload.get("pneumonia_image_size", 64))
@@ -1113,7 +1115,8 @@ class TrainingManager:
                 self._session["steps"] = self._training_steps(dataset_choice)
                 self._session["total_epochs"] = epochs
                 self._session["backend_name"] = backend
-                self._session["algorithm"] = "custom_cnn"
+                self._session["algorithm"] = algorithm
+                self._session["mlp_hidden_size"] = mlp_hidden_size
                 self._session["dataset"] = dataset_choice
                 self._session["learning_rate"] = learning_rate
                 self._session["lr_decay"] = lr_decay
@@ -1142,6 +1145,8 @@ class TrainingManager:
             s_lr_reduce_factor = self._session.get("lr_reduce_factor", 0.5)
             s_batch_size = self._session.get("batch_size", 1)
             s_shuffle = self._session.get("shuffle", True)
+            s_algorithm = self._session.get("algorithm", "custom_cnn")
+            s_mlp_hidden_size = self._session.get("mlp_hidden_size", 32)
             total_epochs = self._session["total_epochs"]
 
             self._session["is_paused"] = False
@@ -1441,7 +1446,14 @@ class TrainingManager:
                 monitor_dataset = te_dataset
                 monitor_raw = te_raw
                 monitor_name = "test"
-                build_network_fn = lambda: train_mnist.build_network(backend_module)
+                if s_algorithm == "baseline":
+                    from .legacy_models import BaselineWrapper
+                    build_network_fn = lambda: BaselineWrapper(input_size=28*28)
+                elif s_algorithm == "mlp":
+                    from .legacy_models import MLPWrapper
+                    build_network_fn = lambda: MLPWrapper(input_size=28*28, mlp_hidden_size=s_mlp_hidden_size)
+                else:
+                    build_network_fn = lambda: train_mnist.build_network(backend_module)
             elif dataset_choice == "pneumonia":
                 # Loader unifie. balance="none" -> None pour PneumoniaDataset.
                 bal: str | None = None if pneumonia_balance == "none" else pneumonia_balance
@@ -1477,9 +1489,16 @@ class TrainingManager:
                     progress_callback=prep_progress,
                     dataset_root=prepared_dataset_root,
                 )
-                build_network_fn = lambda: train_cnn.build_pneumonia_network(
-                    backend_module, image_size=pneumonia_image_size, n_classes=2,
-                )
+                if s_algorithm == "baseline":
+                    from .legacy_models import BaselineWrapper
+                    build_network_fn = lambda: BaselineWrapper(input_size=pneumonia_image_size * pneumonia_image_size)
+                elif s_algorithm == "mlp":
+                    from .legacy_models import MLPWrapper
+                    build_network_fn = lambda: MLPWrapper(input_size=pneumonia_image_size * pneumonia_image_size, mlp_hidden_size=s_mlp_hidden_size)
+                else:
+                    build_network_fn = lambda: train_cnn.build_pneumonia_network(
+                        backend_module, image_size=pneumonia_image_size, n_classes=2,
+                    )
             else:
                 raise ValueError(f"dataset inconnu : {dataset_choice}")
 

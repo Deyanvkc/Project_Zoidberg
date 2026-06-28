@@ -39,7 +39,7 @@ ProgressCallback = Callable[[str, int, int], None]
 LogCallback = Callable[[str], None]
 
 
-def _build_streaming_dataset(root, image_size, n_classes, augment, seed):
+def _build_streaming_dataset(root, image_size, n_classes, augment, balance, seed):
     label_mode = "trinary" if n_classes == 3 else "binary"
     return PneumoniaDataset(
         root=root,
@@ -48,42 +48,19 @@ def _build_streaming_dataset(root, image_size, n_classes, augment, seed):
         n_classes=n_classes,
         label_mode=label_mode,
         augmentations=(["rotation", "contrast"] if augment else []),
-        balance_strategy=None,
+        balance_strategy=balance,
         seed=seed,
         verbose=True,
-        cache=False,
+        cache=True, # We enable cache to respect the fixed base layer constraint
     )
 
 
 def _select_streaming_indices(ds, limit, balance, seed):
-    labels = [label for _path, label in ds._file_index]
-    indices = list(range(len(labels)))
+    # Le dataset (ds) est déjà équilibré nativement dans son __init__ !
+    # Nous n'avons plus qu'à récupérer les indices, les mélanger, et appliquer la limite.
+    indices = list(range(len(ds)))
     rng = random.Random(seed)
-
-    if balance == "oversample":
-        by_class: dict[int, list[int]] = {}
-        for idx, label in enumerate(labels):
-            by_class.setdefault(label, []).append(idx)
-        max_count = max((len(v) for v in by_class.values()), default=0)
-        balanced: list[int] = []
-        for class_indices in by_class.values():
-            balanced.extend(class_indices)
-            if class_indices and len(class_indices) < max_count:
-                balanced.extend(rng.choice(class_indices) for _ in range(max_count - len(class_indices)))
-        indices = balanced
-    elif balance == "undersample":
-        by_class: dict[int, list[int]] = {}
-        for idx, label in enumerate(labels):
-            by_class.setdefault(label, []).append(idx)
-        min_count = min((len(v) for v in by_class.values()), default=0)
-        indices = []
-        for class_indices in by_class.values():
-            picked = list(class_indices)
-            rng.shuffle(picked)
-            indices.extend(picked[:min_count])
-    elif balance not in (None, "class_weight"):
-        raise ValueError(f"balance_strategy invalide : {balance}")
-
+    
     rng.shuffle(indices)
     if limit and limit < len(indices):
         indices = rng.sample(indices, limit)
@@ -108,7 +85,7 @@ def _iter_split_batches(ds, indices, batch_size, phase, progress_callback=None):
 
 
 def _streaming_split(root, image_size, n_classes, limit, augment, balance, seed):
-    ds = _build_streaming_dataset(root, image_size, n_classes, augment, seed)
+    ds = _build_streaming_dataset(root, image_size, n_classes, augment, balance, seed)
     indices = _select_streaming_indices(ds, limit, balance, seed)
     return ds, indices
 

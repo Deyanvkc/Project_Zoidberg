@@ -64,9 +64,28 @@ def _load_cnn_backend(backend):
 
 
 def save_model(network, path):
-    """Save a CNN network checkpoint in format_version 2."""
+    """Save a CNN network checkpoint in format_version 2, or Baseline/MLP legacy formats."""
     json_path = _resolve_json_path(path)
     json_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if hasattr(network, "model"):
+        model = network.model
+        from src.models.baseline import BaselineModel
+        from src.models.mlp import MLP
+        if isinstance(model, BaselineModel):
+            payload = {"W": model.w, "B": model.b}
+            with json_path.open("w", encoding="utf-8") as file:
+                json.dump(payload, file)
+            return json_path
+        elif isinstance(model, MLP):
+            payload = {
+                "W1": model.W1, "B1": model.B1,
+                "W2": model.W2, "B2": model.B2,
+                "hidden_activation": model.hidden_activation
+            }
+            with json_path.open("w", encoding="utf-8") as file:
+                json.dump(payload, file)
+            return json_path
 
     backend = _backend_from_network(network)
     layers_payload = []

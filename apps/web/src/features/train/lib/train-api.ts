@@ -6,6 +6,8 @@ export type BalanceStrategy = "none" | "oversample" | "undersample" | "class_wei
 
 export interface StartTrainingPayload {
     backend: "python" | "numpy" | "numba" | "gpu";
+    algorithm?: string;
+    mlp_hidden_size?: number;
     /** Choix du dataset cible — pneumonia utilise data/chest_xray/, mnist utilise data/mnist/. */
     dataset: DatasetChoice;
     epochs: number;

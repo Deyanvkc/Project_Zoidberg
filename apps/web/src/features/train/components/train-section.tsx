@@ -67,6 +67,8 @@ const SELECTED_PREP_KEY = "pneumonia-lab:selected-prepared-dataset";
 const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     backend: "numpy",
     dataset: "pneumonia",
+    algorithm: "custom_cnn",
+    mlp_hidden_size: 32,
     epochs: 2,
     learning_rate: 0.001,
     lr_decay: 1,
@@ -204,9 +206,18 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     const handleStart = async () => {
         setError(null);
         try {
+            let finalModelPath = modelPath;
+            if (selectedPrepared && !form.resume_from_disk) {
+                const safeName = selectedPrepared.name.replace(/[^a-z0-9_]/gi, '_');
+                if (!modelPath.includes(safeName)) {
+                    finalModelPath = `${modelPath}_${safeName}`;
+                    onModelPathChange(finalModelPath);
+                }
+            }
+            
             const response = await startTraining({
                 ...form,
-                save_base_path: modelPath,
+                save_base_path: finalModelPath,
             });
             setState(response.state);
         } catch (cause) {
@@ -292,6 +303,18 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             </CardHeader>
             <CardContent className="space-y-6">
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <Field label="Modèle (Algorithme)" hint="Le Custom CNN est le réseau par défaut (performant). Le MLP (Perceptron Multicouche) et la Baseline (Régression logistique) sont des modèles de base inclus pour la comparaison.">
+                        <Select
+                            value={form.algorithm}
+                            disabled={form.resume_from_disk}
+                            options={[
+                                { value: "custom_cnn", label: "CNN (Réseau Convolutif)" },
+                                { value: "mlp", label: "MLP (Perceptron Multicouche)" },
+                                { value: "baseline", label: "Baseline (Régression)" },
+                            ]}
+                            onChange={(event) => setForm((prev) => ({ ...prev, algorithm: event.target.value as "custom_cnn" | "mlp" | "baseline" }))}
+                        />
+                    </Field>
                     <Field label="Jeu de données" hint="Pneumonie = radiographies thoraciques Kaggle. MNIST = chiffres manuscrits pour validation rapide du CNN. Le jeu de données doit être présent dans data/.">
                         <Select
                             value={form.dataset}
@@ -330,14 +353,6 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, learning_rate: Number(event.target.value) || 0.01 }))}
                         />
                     </Field>
-                    <Field label="Décroissance du taux d'apprentissage" hint="Multiplicateur appliqué à chaque époque : lr = lr₀ × décroissance^époque. 1.0 désactive la décroissance. Des valeurs comme 0.95 ou 0.99 réduisent progressivement le pas d'apprentissage.">
-                        <Input
-                            type="number"
-                            step="0.01"
-                            value={form.lr_decay}
-                            onChange={(event) => setForm((prev) => ({ ...prev, lr_decay: Number(event.target.value) || 1 }))}
-                        />
-                    </Field>
                     <Field label="Échantillons d'entraînement (0=tout)" hint="Limite le nombre d'images d'entraînement. Utile pour une démonstration rapide.">
                         <Input
                             type="number"
@@ -354,7 +369,19 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, test_limit: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="Checkpoint toutes les N époques" hint="Sauvegarde périodique des poids. 0 désactive les checkpoints intermédiaires.">
+                    {form.algorithm === "mlp" && (
+                        <Field label="Taille de la couche cachée" hint="Le nombre de neurones dans la couche cachée de votre MLP. Un réseau plus large peut apprendre des relations plus complexes.">
+                            <Input
+                                type="number"
+                                min={1}
+                                max={1024}
+                                disabled={form.resume_from_disk}
+                                value={form.mlp_hidden_size}
+                                onChange={(event) => setForm((prev) => ({ ...prev, mlp_hidden_size: Number(event.target.value) || 32 }))}
+                            />
+                        </Field>
+                    )}
+                    <Field label="Sauvegarde checkpoint tous les X époques" hint="Permet d'enregistrer le modèle à intervalles réguliers (ex: 5 = sauvegarde à la 5e, 10e, 15e époque). Laisse à 0 pour désactiver. Utile pour reprendre l'entraînement si ça plante.">
                         <Input
                             type="number"
                             min={0}
@@ -362,32 +389,36 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, checkpoint_every: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="Patience d'arrêt anticipé" hint="Arrête automatiquement si la perte ne s'améliore plus. 0 = désactivé.">
-                        <Input
-                            type="number"
-                            min={0}
-                            value={form.early_stop_patience}
-                            onChange={(event) => setForm((prev) => ({ ...prev, early_stop_patience: Number(event.target.value) || 0 }))}
-                        />
-                    </Field>
-                    <Field label="Patience de réduction LR" hint="Réduit le taux d'apprentissage si la perte ne s'améliore plus pendant ce nombre d'époques. 0 désactive ce mécanisme. Valeur typique : 3 à 5 époques.">
-                        <Input
-                            type="number"
-                            min={0}
-                            value={form.lr_reduce_patience}
-                            onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_patience: Number(event.target.value) || 0 }))}
-                        />
-                    </Field>
-                    <Field label="Facteur de réduction LR" hint="Multiplicateur appliqué au taux d'apprentissage quand un plateau est détecté. Par exemple, 0.5 divise le taux d'apprentissage par deux. La valeur doit rester entre 0 et 1.">
-                        <Input
-                            type="number"
-                            step="0.05"
-                            min={0.01}
-                            max={0.99}
-                            value={form.lr_reduce_factor}
-                            onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_factor: Number(event.target.value) || 0.5 }))}
-                        />
-                    </Field>
+                    {form.algorithm === "custom_cnn" && (
+                        <>
+                            <Field label="Patience d'arrêt anticipé" hint="Arrête automatiquement si la perte ne s'améliore plus. 0 = désactivé.">
+                                <Input
+                                    type="number"
+                                    min={0}
+                                    value={form.early_stop_patience}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, early_stop_patience: Number(event.target.value) || 0 }))}
+                                />
+                            </Field>
+                            <Field label="Patience de réduction LR" hint="Réduit le taux d'apprentissage si la perte ne s'améliore plus pendant ce nombre d'époques. 0 désactive ce mécanisme. Valeur typique : 3 à 5 époques.">
+                                <Input
+                                    type="number"
+                                    min={0}
+                                    value={form.lr_reduce_patience}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_patience: Number(event.target.value) || 0 }))}
+                                />
+                            </Field>
+                            <Field label="Facteur de réduction LR" hint="Multiplicateur appliqué au taux d'apprentissage quand un plateau est détecté. Par exemple, 0.5 divise le taux d'apprentissage par deux. La valeur doit rester entre 0 et 1.">
+                                <Input
+                                    type="number"
+                                    step="0.05"
+                                    min={0.01}
+                                    max={0.99}
+                                    value={form.lr_reduce_factor}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_factor: Number(event.target.value) || 0.5 }))}
+                                />
+                            </Field>
+                        </>
+                    )}
                     <Field label="Taille de batch (1 = SGD)" hint="Nombre d'images par mise à jour. Un batch plus grand stabilise le gradient.">
                         <Input
                             type="number"

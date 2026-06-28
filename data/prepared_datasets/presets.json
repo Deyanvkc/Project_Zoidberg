@@ -1,1 +1,246 @@
-[]
+[
+  {
+    "id": "b0421865",
+    "name": "VariationMaterialsManual",
+    "created_at": "2026-06-28T10:56:45.049458+00:00",
+    "updated_at": "2026-06-28T10:56:45.049458+00:00",
+    "resize": {
+      "target_size": 512,
+      "square_crop": true,
+      "mode": "contain_pad",
+      "upscale_interpolation": "bilinear",
+      "downscale_interpolation": "bilinear"
+    },
+    "mutations": [
+      {
+        "id": "rotation",
+        "label": "Rotation",
+        "enabled": false,
+        "params": {
+          "max_angle": 5,
+          "p": 0.5
+        }
+      },
+      {
+        "id": "zoom",
+        "label": "Zoom",
+        "enabled": false,
+        "params": {
+          "scale_min": 0.95,
+          "scale_max": 1.05,
+          "p": 0.3
+        }
+      },
+      {
+        "id": "brightness",
+        "label": "Luminosité",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.5
+        }
+      },
+      {
+        "id": "contrast",
+        "label": "Contraste",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.5
+        }
+      }
+    ],
+    "class_targets": {
+      "NORMAL": 2000,
+      "VIRUS": 1000,
+      "BACTERIA": 1000
+    },
+    "balance": "none",
+    "n_classes": 3,
+    "seed": 42
+  },
+  {
+    "id": "d69a7872",
+    "name": "PositionPatientManual",
+    "created_at": "2026-06-28T10:54:29.286226+00:00",
+    "updated_at": "2026-06-28T10:54:29.286226+00:00",
+    "resize": {
+      "target_size": 512,
+      "square_crop": true,
+      "mode": "contain_pad",
+      "upscale_interpolation": "bilinear",
+      "downscale_interpolation": "bilinear"
+    },
+    "mutations": [
+      {
+        "id": "rotation",
+        "label": "Rotation",
+        "enabled": true,
+        "params": {
+          "max_angle": 5,
+          "p": 0.5
+        }
+      },
+      {
+        "id": "zoom",
+        "label": "Zoom",
+        "enabled": true,
+        "params": {
+          "scale_min": 0.95,
+          "scale_max": 1.05,
+          "p": 0.3
+        }
+      },
+      {
+        "id": "brightness",
+        "label": "Luminosité",
+        "enabled": false,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      },
+      {
+        "id": "contrast",
+        "label": "Contraste",
+        "enabled": false,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      }
+    ],
+    "class_targets": {
+      "NORMAL": 2000,
+      "VIRUS": 1000,
+      "BACTERIA": 1000
+    },
+    "balance": "none",
+    "n_classes": 3,
+    "seed": 42
+  },
+  {
+    "id": "7912b786",
+    "name": "FullMutationsManual",
+    "created_at": "2026-06-28T10:49:52.716404+00:00",
+    "updated_at": "2026-06-28T10:49:52.716404+00:00",
+    "resize": {
+      "target_size": 512,
+      "square_crop": true,
+      "mode": "contain_pad",
+      "upscale_interpolation": "bilinear",
+      "downscale_interpolation": "bilinear"
+    },
+    "mutations": [
+      {
+        "id": "rotation",
+        "label": "Rotation",
+        "enabled": true,
+        "params": {
+          "max_angle": 10,
+          "p": 0.7
+        }
+      },
+      {
+        "id": "zoom",
+        "label": "Zoom",
+        "enabled": true,
+        "params": {
+          "scale_min": 0.9,
+          "scale_max": 1.1,
+          "p": 0.5
+        }
+      },
+      {
+        "id": "brightness",
+        "label": "Luminosité",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      },
+      {
+        "id": "contrast",
+        "label": "Contraste",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      }
+    ],
+    "class_targets": {
+      "NORMAL": 2000,
+      "VIRUS": 1000,
+      "BACTERIA": 1000
+    },
+    "balance": "none",
+    "n_classes": 2,
+    "seed": 42
+  },
+  {
+    "id": "00e9766a",
+    "name": "FullMutationsOversample",
+    "created_at": "2026-06-28T10:49:09.084981+00:00",
+    "updated_at": "2026-06-28T10:49:09.084981+00:00",
+    "resize": {
+      "target_size": 512,
+      "square_crop": true,
+      "mode": "contain_pad",
+      "upscale_interpolation": "bilinear",
+      "downscale_interpolation": "bilinear"
+    },
+    "mutations": [
+      {
+        "id": "rotation",
+        "label": "Rotation",
+        "enabled": true,
+        "params": {
+          "max_angle": 10,
+          "p": 0.7
+        }
+      },
+      {
+        "id": "zoom",
+        "label": "Zoom",
+        "enabled": true,
+        "params": {
+          "scale_min": 0.9,
+          "scale_max": 1.1,
+          "p": 0.5
+        }
+      },
+      {
+        "id": "brightness",
+        "label": "Luminosité",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      },
+      {
+        "id": "contrast",
+        "label": "Contraste",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      }
+    ],
+    "class_targets": {},
+    "balance": "oversample",
+    "n_classes": 2,
+    "seed": 42
+  }
+]

@@ -139,6 +139,23 @@ class PneumoniaDataset:
         # Inventaire des fichiers (chemin + label) — pas de chargement encore
         self._file_index: list[tuple[Path, int]] = self._build_index()
 
+        # Application immédiate du balancing logique sur la liste d'index (Oversample/Undersample)
+        if self.balance_strategy in ("oversample", "undersample"):
+            y_labels = [label for _, label in self._file_index]
+            if self.balance_strategy == "oversample":
+                self._file_index, _ = oversample_minority(self._file_index, y_labels, seed=self.seed, verbose=self.verbose)
+            else:
+                self._file_index, _ = undersample_majority(self._file_index, y_labels, seed=self.seed, verbose=self.verbose)
+        elif self.balance_strategy == "class_weight":
+            from src.dataset.balancing import compute_class_weights
+            y_labels = [label for _, label in self._file_index]
+            self.class_weights = compute_class_weights(y_labels)
+            if self.verbose:
+                print(f"[loader] class_weights = {self.class_weights}")
+        elif self.balance_strategy is not None:
+            raise ValueError(f"balance_strategy invalide : {self.balance_strategy}")
+
+
         # Cache RAM optionnel : path -> image preprocessée (PIL)
         self._cache: dict[Path, Image.Image] = {}
 
@@ -267,7 +284,7 @@ class PneumoniaDataset:
         return self._to_output(img), label
 
     def load(self) -> tuple[list, list[int]]:
-        """Pré-charge tout le dataset en mémoire et applique le balancing.
+        """Pré-charge tout le dataset en mémoire (selon la liste d'index déjà équilibrée).
 
         Returns:
             (X, y) — listes de même longueur, prêtes à passer aux modèles.
@@ -281,18 +298,5 @@ class PneumoniaDataset:
             y.append(yi)
             if self.progress_callback is not None:
                 self.progress_callback(i + 1, total, self._file_index[i][0], yi)
-
-        # Balancing
-        if self.balance_strategy == "oversample":
-            X, y = oversample_minority(X, y, seed=self.seed, verbose=self.verbose)
-        elif self.balance_strategy == "undersample":
-            X, y = undersample_majority(X, y, seed=self.seed, verbose=self.verbose)
-        elif self.balance_strategy == "class_weight":
-            from src.dataset.balancing import compute_class_weights
-            self.class_weights = compute_class_weights(y)
-            if self.verbose:
-                print(f"[loader] class_weights = {self.class_weights}")
-        elif self.balance_strategy is not None:
-            raise ValueError(f"balance_strategy invalide : {self.balance_strategy}")
 
         return X, y
