@@ -1,0 +1,99 @@
+{
+  "created_at": "2026-06-26T14:33:27.283968+00:00",
+  "requirements_source": "project-requirements.pdf",
+  "grading_source": "grading-criteria.txt",
+  "items": [
+    {
+      "label": "Notebook fonctionnel",
+      "path": "notebooks/08_final_comparison.ipynb",
+      "status": "ok"
+    },
+    {
+      "label": "Rapport HTML partageable",
+      "path": "docs/REPORT.html",
+      "status": "ok"
+    },
+    {
+      "label": "Synthèse PDF",
+      "path": "docs/SYNTHESIS.pdf",
+      "status": "ok"
+    },
+    {
+      "label": "Historique des runs",
+      "path": "experiments/runs.csv",
+      "status": "ok"
+    },
+    {
+      "label": "Matrice de comparaison JSON",
+      "path": "report/comparison_matrix.json",
+      "status": "ok"
+    },
+    {
+      "label": "Matrice de comparaison CSV",
+      "path": "report/comparison_matrix.csv",
+      "status": "ok"
+    },
+    {
+      "label": "Validation croisée",
+      "path": "report/cv_results.json",
+      "status": "missing"
+    },
+    {
+      "label": "Comparaison train/test simple",
+      "path": "report/simple_split_results.json",
+      "status": "missing"
+    },
+    {
+      "label": "Évaluation finale",
+      "path": "report/final_evaluation.json",
+      "status": "missing"
+    },
+    {
+      "label": "Documentation dataset",
+      "path": "docs/DATASET.md",
+      "status": "ok"
+    },
+    {
+      "label": "Documentation métriques",
+      "path": "docs/METRICS.md",
+      "status": "ok"
+    },
+    {
+      "label": "Documentation augmentations",
+      "path": "docs/DATA_AUGMENTATION.md",
+      "status": "ok"
+    },
+    {
+      "label": "Mutations uniquement sur train",
+      "path": "src/dataset/augmentation.py",
+      "status": "ok"
+    }
+  ],
+  "augmentation_policy": {
+    "applique_sur": "train uniquement",
+    "jamais_sur": [
+      "validation",
+      "test officiel"
+    ],
+    "autorisees": [
+      "rotation legere",
+      "variation de luminosite",
+      "variation de contraste"
+    ],
+    "interdites": [
+      "miroir horizontal : inverse l'asymetrie anatomique du thorax et du coeur",
+      "miroir vertical : produit une radiographie medicalement incoherente",
+      "translation, flou et bruit : retires du dashboard pour eviter des radios moins lisibles et des artefacts non controles"
+    ],
+    "sens_dataset": "L'augmentation ne cree pas de nouveaux patients reels. Elle produit des variantes plausibles pour regulariser l'entrainement et reduire le surapprentissage a l'exposition et au contraste."
+  },
+  "comparison_artifacts": {
+    "json": "report\\comparison_matrix.json",
+    "csv": "report\\comparison_matrix.csv"
+  },
+  "summary": {
+    "ok": 10,
+    "total": 13,
+    "percent": 76.9
+  }
+}

@@ -42,7 +42,7 @@ API :
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
 from PIL import Image, ImageOps, ImageStat
 
@@ -54,6 +54,7 @@ OutputFormat = Literal["flat", "tensor3d"]
 LabelMode = Literal["binary", "subtype", "trinary"]
 SubsetMode = Literal["all", "pneumonia_only"]
 BalanceStrategy = Literal["oversample", "undersample", "class_weight"] | None
+ProgressCallback = Callable[[int, int, Path, int], None]
 
 
 class PneumoniaDataset:
@@ -97,6 +98,7 @@ class PneumoniaDataset:
         cache: bool = True,
         seed: int = 42,
         verbose: bool = True,
+        progress_callback: ProgressCallback | None = None,
     ) -> None:
         self.root = Path(root)
         self.image_size = image_size
@@ -108,6 +110,7 @@ class PneumoniaDataset:
         self.cache = cache
         self.seed = seed
         self.verbose = verbose
+        self.progress_callback = progress_callback
 
         if not self.root.exists():
             raise FileNotFoundError(
@@ -135,6 +138,23 @@ class PneumoniaDataset:
 
         # Inventaire des fichiers (chemin + label) — pas de chargement encore
         self._file_index: list[tuple[Path, int]] = self._build_index()
+
+        # Application immédiate du balancing logique sur la liste d'index (Oversample/Undersample)
+        if self.balance_strategy in ("oversample", "undersample"):
+            y_labels = [label for _, label in self._file_index]
+            if self.balance_strategy == "oversample":
+                self._file_index, _ = oversample_minority(self._file_index, y_labels, seed=self.seed, verbose=self.verbose)
+            else:
+                self._file_index, _ = undersample_majority(self._file_index, y_labels, seed=self.seed, verbose=self.verbose)
+        elif self.balance_strategy == "class_weight":
+            from src.dataset.balancing import compute_class_weights
+            y_labels = [label for _, label in self._file_index]
+            self.class_weights = compute_class_weights(y_labels)
+            if self.verbose:
+                print(f"[loader] class_weights = {self.class_weights}")
+        elif self.balance_strategy is not None:
+            raise ValueError(f"balance_strategy invalide : {self.balance_strategy}")
+
 
         # Cache RAM optionnel : path -> image preprocessée (PIL)
         self._cache: dict[Path, Image.Image] = {}
@@ -264,29 +284,19 @@ class PneumoniaDataset:
         return self._to_output(img), label
 
     def load(self) -> tuple[list, list[int]]:
-        """Pré-charge tout le dataset en mémoire et applique le balancing.
+        """Pré-charge tout le dataset en mémoire (selon la liste d'index déjà équilibrée).
 
         Returns:
             (X, y) — listes de même longueur, prêtes à passer aux modèles.
         """
         X: list = []
         y: list[int] = []
-        for i in range(len(self)):
+        total = len(self)
+        for i in range(total):
             xi, yi = self[i]
             X.append(xi)
             y.append(yi)
-
-        # Balancing
-        if self.balance_strategy == "oversample":
-            X, y = oversample_minority(X, y, seed=self.seed, verbose=self.verbose)
-        elif self.balance_strategy == "undersample":
-            X, y = undersample_majority(X, y, seed=self.seed, verbose=self.verbose)
-        elif self.balance_strategy == "class_weight":
-            from src.dataset.balancing import compute_class_weights
-            self.class_weights = compute_class_weights(y)
-            if self.verbose:
-                print(f"[loader] class_weights = {self.class_weights}")
-        elif self.balance_strategy is not None:
-            raise ValueError(f"balance_strategy invalide : {self.balance_strategy}")
+            if self.progress_callback is not None:
+                self.progress_callback(i + 1, total, self._file_index[i][0], yi)
 
         return X, y

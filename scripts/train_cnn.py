@@ -28,6 +28,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Callable
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,8 @@ from src.dataset.splits import stratified_train_val_split  # noqa: E402
 from src.experiments import log_run  # noqa: E402
 from src.metrics import classification_report  # noqa: E402
 
+ProgressCallback = Callable[[str, int, int], None]
+
 
 # Specs par defaut adaptees a 64x64. La taille FC est calculee par
 # compute_fc_input_size — pas d'arithmetique manuelle a maintenir.
@@ -52,6 +55,8 @@ DEFAULT_CONV_POOL_SPECS_64 = [
     {"type": "pool", "stride": 2},                           # 28 -> 14
     {"type": "conv", "nb_filters": 64, "filter_size": 3},   # 14 -> 12
     {"type": "pool", "stride": 2},                           # 12 ->  6
+    {"type": "conv", "nb_filters": 128, "filter_size": 3},  # 6 -> 4
+    {"type": "pool", "stride": 2},                           # 4 -> 2
 ]
 
 
@@ -73,16 +78,13 @@ def build_pneumonia_network(backend, image_size: int = 64, n_classes: int = 2):
     """
     ConvolutionalLayer = backend["ConvolutionalLayer"]
     PoolingLayer = backend["PoolingLayer"]
-    FlattenLayer = backend["FlattenLayer"]
+    GlobalAveragePoolingLayer = backend["GlobalAveragePoolingLayer"]
     FullyConnectedLayer = backend["FullyConnectedLayer"]
     ReLULayer = backend["ReLULayer"]
     NeuralNetwork = backend["NeuralNetwork"]
     ProblemType = backend["ProblemType"]
 
     validate_pneumonia_image_size(image_size)
-    fc_input_size = train_mnist.compute_fc_input_size(
-        (1, image_size, image_size), DEFAULT_CONV_POOL_SPECS_64
-    )
 
     layers = [
         ConvolutionalLayer(nb_filters=16, filter_size=5, input_depth=1),
@@ -97,10 +99,14 @@ def build_pneumonia_network(backend, image_size: int = 64, n_classes: int = 2):
         ReLULayer(),
         PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
-        FlattenLayer(),
-        FullyConnectedLayer(input_size=fc_input_size, output_size=128),
+        ConvolutionalLayer(nb_filters=128, filter_size=3, input_depth=64),
         ReLULayer(),
-        FullyConnectedLayer(input_size=128, output_size=n_classes),
+        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+
+        GlobalAveragePoolingLayer(),
+        FullyConnectedLayer(input_size=128, output_size=64),
+        ReLULayer(),
+        FullyConnectedLayer(input_size=64, output_size=n_classes),
     ]
 
     # output=2 + softmax (MULTI_CLASS) = equivalent binaire mais code plus
@@ -120,16 +126,25 @@ def _default_augmentations(augment: bool) -> list:
     if not augment:
         return []
     return [
-        ("rotation",    {"max_angle": 10,             "p": 0.7}),
-        ("translation", {"max_shift": 4,              "p": 0.5}),
-        ("brightness",  {"factor_range": (0.85, 1.15), "p": 0.6}),
-        ("contrast",    {"factor_range": (0.85, 1.15), "p": 0.6}),
-        ("blur",        {"max_radius": 0.6,           "p": 0.3}),
+        ("rotation", {"max_angle": 10, "p": 0.5}),
+        ("zoom", {"scale_min": 0.9, "scale_max": 1.1, "p": 0.5}),
+        ("brightness", {"factor_range": [0.8, 1.2], "p": 0.4}),
+        ("contrast", {"factor_range": [0.8, 1.2], "p": 0.4})
     ]
 
 
-def _resolve_dataset_root(split: str) -> Path:
+def _resolve_dataset_root(split: str, dataset_root: str | Path | None = None) -> Path:
     """Trouve data/chest_xray ou data/chest_Xray (les deux orthographes acceptees)."""
+    if dataset_root is not None:
+        candidate = Path(dataset_root)
+        if not candidate.is_absolute():
+            candidate = _REPO_ROOT / candidate
+        split_candidate = candidate / split
+        if split_candidate.exists():
+            return split_candidate
+        raise FileNotFoundError(
+            f"Dataset introuvable pour le split '{split}' dans {candidate}"
+        )
     for name in ("chest_Xray", "chest_xray"):
         candidate = _REPO_ROOT / "data" / name / split
         if candidate.exists():
@@ -143,12 +158,14 @@ def _resolve_dataset_root(split: str) -> Path:
 def load_pneumonia_split(
     split: str,
     image_size: int = 64,
-    n_classes: int = 2,
+    label_mode: str = "binary",
     augment: bool = False,
     balance: str | None = None,
     limit: int | None = None,
     seed: int = 42,
     verbose: bool = True,
+    progress_callback: ProgressCallback | None = None,
+    dataset_root: str | Path | None = None,
 ):
     """Charge un split pneumonie pret a etre passe au CNN.
 
@@ -158,7 +175,7 @@ def load_pneumonia_split(
             y_onehot  = list de vecteurs one-hot de longueur n_classes
             y_raw     = list d'entiers (utile pour evaluate_accuracy)
     """
-    root = _resolve_dataset_root(split)
+    root = _resolve_dataset_root(split, dataset_root)
 
     # Augmentations par defaut pour le mode --augment
     augmentations = _default_augmentations(augment)
@@ -167,11 +184,17 @@ def load_pneumonia_split(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=n_classes,
+        n_classes=3 if label_mode == "trinary" else 2,
+        label_mode=label_mode,
+        subset="pneumonia_only" if label_mode == "subtype" else "all",
         augmentations=augmentations,
         balance_strategy=balance,
         seed=seed,
         verbose=verbose,
+        progress_callback=(
+            (lambda done, total, _path, _label: progress_callback(split, done, total))
+            if progress_callback is not None else None
+        ),
     )
 
     X, y_raw = ds.load()
@@ -194,17 +217,25 @@ def load_pneumonia_split(
         if verbose:
             print(f"[limit] echantillonne {len(X)} images (ratio classes preserve)")
 
-    y_onehot = [_one_hot(lab, n_classes) for lab in y_raw]
+    y_onehot = [_one_hot(lab, 3 if label_mode == "trinary" else 2) for lab in y_raw]
     return X, y_onehot, y_raw
 
 
-def _load_indices(ds: PneumoniaDataset, indices: list[int]) -> tuple[list, list[int]]:
+def _load_indices(
+    ds: PneumoniaDataset,
+    indices: list[int],
+    phase: str,
+    progress_callback: ProgressCallback | None = None,
+) -> tuple[list, list[int]]:
     X: list = []
     y: list[int] = []
-    for idx in indices:
+    total = len(indices)
+    for done, idx in enumerate(indices, start=1):
         xi, yi = ds[idx]
         X.append(xi)
         y.append(yi)
+        if progress_callback is not None:
+            progress_callback(phase, done, total)
     return X, y
 
 
@@ -234,13 +265,15 @@ def _limit_indices_stratified(
 
 def load_pneumonia_train_val(
     image_size: int = 64,
-    n_classes: int = 2,
+    label_mode: str = "binary",
     augment: bool = False,
     balance: str | None = None,
     train_limit: int | None = None,
     val_ratio: float = 0.15,
     seed: int = 42,
     verbose: bool = True,
+    progress_callback: ProgressCallback | None = None,
+    dataset_root: str | Path | None = None,
 ):
     """Charge `train/` en sous-ensembles train et validation stratifies.
 
@@ -248,13 +281,13 @@ def load_pneumonia_train_val(
     de donnees vers la validation. L'augmentation et le balancing ne
     s'appliquent qu'au sous-ensemble d'entrainement.
     """
-    root = _resolve_dataset_root("train")
+    root = _resolve_dataset_root("train", dataset_root)
 
     index_ds = PneumoniaDataset(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=n_classes,
+        label_mode=label_mode,
         augmentations=[],
         balance_strategy=None,
         seed=seed,
@@ -268,7 +301,7 @@ def load_pneumonia_train_val(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=n_classes,
+        label_mode=label_mode,
         augmentations=_default_augmentations(augment),
         balance_strategy=None,
         seed=seed,
@@ -278,15 +311,15 @@ def load_pneumonia_train_val(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=n_classes,
+        label_mode=label_mode,
         augmentations=[],
         balance_strategy=None,
         seed=seed,
         verbose=False,
     )
 
-    tr_X, tr_raw = _load_indices(train_ds, train_idx)
-    va_X, va_raw = _load_indices(val_ds, val_idx)
+    tr_X, tr_raw = _load_indices(train_ds, train_idx, "train", progress_callback)
+    va_X, va_raw = _load_indices(val_ds, val_idx, "validation", progress_callback)
 
     if balance == "oversample":
         tr_X, tr_raw = oversample_minority(tr_X, tr_raw, seed=seed, verbose=verbose)
@@ -305,13 +338,15 @@ def load_pneumonia_train_val(
             f"val_ratio={val_ratio}"
         )
 
+    n_classes = 3 if label_mode == "trinary" else 2
     tr_y = [_one_hot(lab, n_classes) for lab in tr_raw]
     va_y = [_one_hot(lab, n_classes) for lab in va_raw]
     return tr_X, tr_y, tr_raw, va_X, va_y, va_raw
 
 
-def _classification_report_for_network(network, X: list, y: list[int], n_classes: int) -> dict:
+def _classification_report_for_network(network, X: list, y: list[int], label_mode: str) -> dict:
     y_pred: list[int] = []
+    n_classes = 3 if label_mode == "trinary" else 2
     y_proba: list[float] | None = [] if n_classes == 2 else None
     for sample in X:
         out = network.predict(sample)
@@ -319,13 +354,17 @@ def _classification_report_for_network(network, X: list, y: list[int], n_classes
         y_pred.append(pred)
         if y_proba is not None:
             y_proba.append(float(out[1]))
-    class_names = ["NORMAL", "PNEUMONIA"] if n_classes == 2 else ["NORMAL", "VIRUS", "BACTERIA"]
+            
+    if label_mode == "binary": class_names = ["NORMAL", "PNEUMONIA"]
+    elif label_mode == "subtype": class_names = ["VIRUS", "BACTERIA"]
+    else: class_names = ["NORMAL", "VIRUS", "BACTERIA"]
+    
     return classification_report(
         y,
         y_pred,
         y_proba=y_proba,
         n_classes=n_classes,
-        class_names=class_names[:n_classes],
+        class_names=class_names,
     )
 
 
@@ -336,7 +375,7 @@ def train_pneumonia(
     learning_rate: float = 0.001,
     batch_size: int = 16,
     image_size: int = 64,
-    n_classes: int = 2,
+    label_mode: str = "binary",
     backend_name: str = "python",
     augment: bool = False,
     balance: str | None = None,
@@ -366,7 +405,7 @@ def train_pneumonia(
 
     print("[load] train ...")
     tr_X, tr_y, tr_raw, va_X, _, va_raw = load_pneumonia_train_val(
-        image_size=image_size, n_classes=n_classes,
+        image_size=image_size, label_mode=label_mode,
         augment=augment, balance=balance,
         train_limit=train_limit, val_ratio=val_ratio, seed=seed,
     )
@@ -381,13 +420,14 @@ def train_pneumonia(
     print("[load] test ...")
     te_X, _, te_raw = load_pneumonia_split(
         "test",
-        image_size=image_size, n_classes=n_classes,
+        image_size=image_size, label_mode=label_mode,
         augment=False, balance=None,  # jamais d'aug ni de balancing sur le test
         limit=test_limit, seed=seed,
     )
     print(f"[load] test : {len(te_X)} images")
 
     print("[build] reseau ...")
+    n_classes = 3 if label_mode == "trinary" else 2
     network = build_pneumonia_network(backend, image_size=image_size, n_classes=n_classes)
 
     # --- Early stopping local -----------------------------------------
@@ -438,7 +478,7 @@ def train_pneumonia(
     print(f"[train] termine en {elapsed:.1f}s")
 
     # Final eval
-    report = _classification_report_for_network(network, te_X, te_raw, n_classes)
+    report = _classification_report_for_network(network, te_X, te_raw, label_mode)
     acc = report["accuracy"]
     print(f"[done] test accuracy finale = {acc * 100:.2f}%")
 
@@ -454,7 +494,7 @@ def train_pneumonia(
             "balance": balance,
             "val_ratio": val_ratio,
             "image_size": image_size,
-            "n_classes": n_classes,
+            "label_mode": label_mode,
         }
         save_training_state(network, output_path, training_meta=meta)
         print(f"[save] checkpoint ecrit dans {output_path}.json")
@@ -471,7 +511,7 @@ def train_pneumonia(
         "test_limit": test_limit,
         "val_ratio": val_ratio,
         "backend": backend["name"],
-        "n_classes": n_classes,
+        "label_mode": label_mode,
         "activation": "relu",
         "hidden": "",
         "augment": augment,
@@ -520,7 +560,7 @@ def main(argv: list[str] | None = None) -> None:
         learning_rate=args.learning_rate,
         batch_size=args.batch_size,
         image_size=args.image_size,
-        n_classes=args.n_classes,
+        label_mode="trinary" if args.n_classes == 3 else "binary",
         backend_name=args.backend,
         augment=args.augment,
         balance=args.balance,

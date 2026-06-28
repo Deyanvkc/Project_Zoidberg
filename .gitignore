@@ -1,4 +1,12 @@
+dataset/*
+src/dataset/chest_Xray/*
 data/*
+!data/prepared_datasets/
+data/prepared_datasets/*
+!data/prepared_datasets/presets.json
+!data/training_registry/
+data/training_registry/*
+!data/training_registry/presets.json
 checkpoints/*
 !checkpoints/baseline/
 !checkpoints/baseline/*.json
@@ -12,6 +20,8 @@ apps/api/__pycache__/
 apps/api/services/__pycache__/
 node_modules
 mnist_model*
+.idea/
+.venv
 
 # Notebooks
 **/.ipynb_checkpoints/

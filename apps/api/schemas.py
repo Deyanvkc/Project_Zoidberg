@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -32,8 +32,40 @@ class TrainStartRequest(BaseModel):
     pneumonia_augment: bool = False
     pneumonia_balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
     pneumonia_image_size: int = Field(default=64, ge=24)
-    # 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRAL vs BACTERIAL
-    pneumonia_n_classes: Literal[2, 3] = 2
+    # Tâche de classification cible
+    pneumonia_label_mode: Literal["binary", "subtype", "trinary"] = "binary"
+    prepared_dataset_id: str | None = None
+
+
+class TrainingPresetRequest(BaseModel):
+    id: str | None = None
+    name: str = "Preset entrainement"
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class RenameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class DataPreparationPresetRequest(BaseModel):
+    id: str | None = None
+    name: str = "Preset preparation"
+    resize: dict[str, Any] = Field(default_factory=dict)
+    mutations: list[dict[str, Any]] = Field(default_factory=list)
+    class_targets: dict[str, int | None] = Field(default_factory=dict)
+    balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
+    label_mode: Literal["binary", "subtype", "trinary"] = "binary"
+    seed: int = 42
+
+
+class PreparedDatasetCreateRequest(BaseModel):
+    name: str = "Préparation pneumonia"
+    resize: dict[str, Any] = Field(default_factory=dict)
+    mutations: list[dict[str, Any]] = Field(default_factory=list)
+    class_targets: dict[str, int | None] = Field(default_factory=dict)
+    balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
+    label_mode: Literal["binary", "subtype", "trinary"] = "binary"
+    seed: int = 42
 
 
 class TrainState(BaseModel):
@@ -50,8 +82,16 @@ class TrainState(BaseModel):
     current_loss: float | None = None
     epoch_losses: list[float]
     epoch_accuracies: list[float]
+    step_losses: list[list[float]] = []
+    step_accuracies: list[list[float]] = []
+    current_step_losses: list[float] = []
+    current_step_accuracies: list[float] = []
+    current_speed: float | None = None
+    step_speeds: list[list[float]] = []
+    current_step_speeds: list[float] = []
     logs: list[str]
     sample_images: list[dict] = []
+    steps: list[dict] = []
 
 
 class TrainControlResponse(BaseModel):
@@ -173,3 +213,5 @@ class EventEnvelope(BaseModel):
     message: str
     data: dict
     state: TrainState
+
+

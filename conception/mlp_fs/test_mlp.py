@@ -5,13 +5,12 @@ _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-# import des classes
-from src.dataset._legacy_image_processor import ImageProcessor
-from conception.mlp_fs.mlp_tester import MLPTester
+from src.models.mlp import MLP
+from src._legacy.model_manager import ModelManager
 
 if __name__ == "__main__":
     neurones = 16
-    epochs = 50
+    epochs = 45
 
     # dossier actuel
     dossier_script = os.path.dirname(__file__)
@@ -19,28 +18,29 @@ if __name__ == "__main__":
     # on remonte de 2 cran pour la racine
     dossier_racine = os.path.abspath(os.path.join(dossier_script, '..', '..'))
 
-    # on compose le chemin via la racine
-    chemin_normal = os.path.join(dossier_racine, "data", "chest_Xray", "test", "NORMAL")
-    chemin_pneumonia = os.path.join(dossier_racine, "data", "chest_Xray", "test", "PNEUMONIA")
+    from src.dataset.loader import PneumoniaDataset
 
-    test_data_normal = os.listdir(chemin_normal)
-    test_data_pneumonia = os.listdir(chemin_pneumonia)
+    # on définit X_test et Y_test via PneumoniaDataset
+    ds = PneumoniaDataset(
+        root=os.path.join(dossier_racine, "dataset", "chest_xray", "test"),
+        image_size=64,
+        output_format="flat",
+        n_classes=2,
+        balance_strategy=None
+    )
+    X_test, Y_test = ds.load()
 
-    X_test = [] # contient toutes les images aplaties et normalisées
-    Y_test = [] # contient la réalité, le resultat vrai (les étiquettes 0 ou 1)
+    # Chargement du modèle via ModelManager
+    modele_charge = ModelManager.chargement_mlp_model(epochs, neurones)
+    
+    # On instancie un objet MLP pour utiliser sa méthode evaluate
+    mlp = MLP(neurones=neurones, epochs=epochs, learning_rate=0)
+    mlp.W1 = modele_charge["W1"]
+    mlp.B1 = modele_charge["B1"]
+    mlp.W2 = modele_charge["W2"]
+    mlp.B2 = modele_charge["B2"]
 
-    Y_normal_test = [0] * len(test_data_normal)
-    Y_pneumonia_test = [1] * len(test_data_pneumonia)
-    length_ttl = len(test_data_normal) + len(test_data_pneumonia)
-
-    for i in range(len(Y_normal_test)):
-        Y_test.append(Y_normal_test[i])
-
-    for i in range(len(Y_pneumonia_test)):
-        Y_test.append(Y_pneumonia_test[i])
-
-    ImageProcessor.conversion_img(chemin_normal, test_data_normal, X_test)
-    ImageProcessor.conversion_img(chemin_pneumonia, test_data_pneumonia, X_test)
-
-    tester = MLPTester(epochs=epochs, neurones=neurones)
-    tester.test(X_test, Y_test)
+    # Évaluation (calcule précision, rappel, f1-score au lieu d'une simple précision)
+    print("Évaluation du modèle MLP...")
+    report = mlp.evaluate(X_test, Y_test)
+    print(f"\nPrécision globale : {report['accuracy'] * 100:.2f}%")

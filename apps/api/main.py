@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,21 +8,43 @@ from fastapi.responses import StreamingResponse
 
 from .schemas import (
     CheckpointsResponse,
+    DataPreparationPresetRequest,
     EvaluateRequest,
     EvaluateResponse,
     NetworkInfoRequest,
     NetworkInfoResponse,
     PredictRequest,
     PredictResponse,
+    PreparedDatasetCreateRequest,
+    RenameRequest,
     TrainControlResponse,
     TrainStartRequest,
     TrainState,
+    TrainingPresetRequest,
+)
+from .services.dataset_prep_service import (
+    available_mutations,
+    create_prepared_dataset,
+    delete_preparation_preset,
+    delete_prepared_dataset,
+    get_preparation_progress,
+    inspect_pneumonia_dataset,
+    list_preparation_presets,
+    list_prepared_datasets,
+    model_blueprint,
+    rename_preparation_preset,
+    rename_prepared_dataset,
+    save_preparation_preset,
 )
 from .services.mnist_service import evaluate_saved_model, get_network_info, list_checkpoints, predict_drawn_digit
 from .services.training_manager import TrainingManager
-
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from .services.training_registry_service import (
+    delete_training_preset,
+    delete_training_result,
+    list_training_presets,
+    list_training_results,
+    save_training_preset,
+)
 
 app = FastAPI(
     title="MNIST Dashboard API",
@@ -100,6 +121,121 @@ def stream_training_events(last_event_id: int = Query(default=0, ge=0)):
                 yield f"data: {payload}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+@app.get("/api/data/pneumonia/inspect")
+def inspect_data() -> dict:
+    try:
+        return inspect_pneumonia_dataset()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/data/mutations")
+def get_mutations() -> dict:
+    return {"items": available_mutations()}
+
+
+@app.get("/api/data/prepared")
+def get_prepared_datasets() -> dict:
+    return {"items": list_prepared_datasets()}
+
+
+@app.get("/api/data/prepared/progress")
+def get_prepared_progress() -> dict:
+    return get_preparation_progress()
+
+
+@app.get("/api/data/preparation-presets")
+def get_preparation_presets() -> dict:
+    return {"items": list_preparation_presets()}
+
+
+@app.post("/api/data/preparation-presets")
+def post_preparation_preset(payload: DataPreparationPresetRequest) -> dict:
+    return {"item": save_preparation_preset(payload.model_dump())}
+
+
+@app.patch("/api/data/preparation-presets/{preset_id}")
+def patch_preparation_preset(preset_id: str, payload: RenameRequest) -> dict:
+    try:
+        item = rename_preparation_preset(preset_id, payload.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="Preset introuvable.")
+    return {"item": item}
+
+
+@app.delete("/api/data/preparation-presets/{preset_id}")
+def delete_data_preset(preset_id: str) -> dict:
+    if not delete_preparation_preset(preset_id):
+        raise HTTPException(status_code=404, detail="Preset introuvable.")
+    return {"ok": True}
+
+
+@app.post("/api/data/prepared")
+def post_prepared_dataset(payload: PreparedDatasetCreateRequest) -> dict:
+    try:
+        return {"item": create_prepared_dataset(payload.model_dump())}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.delete("/api/data/prepared/{dataset_id}")
+def delete_prepared(dataset_id: str) -> dict:
+    if not delete_prepared_dataset(dataset_id):
+        raise HTTPException(status_code=404, detail="Préparation introuvable.")
+    return {"ok": True}
+
+
+@app.patch("/api/data/prepared/{dataset_id}")
+def patch_prepared(dataset_id: str, payload: RenameRequest) -> dict:
+    try:
+        item = rename_prepared_dataset(dataset_id, payload.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="Préparation introuvable.")
+    return {"item": item}
+
+
+@app.get("/api/models/blueprint")
+def get_model_blueprint(
+    algorithm: str = Query(default="custom_cnn"),
+    image_size: int = Query(default=64, ge=24),
+    label_mode: str = Query(default="binary"),
+) -> dict:
+    n_classes = 3 if label_mode == "trinary" else 2
+    return model_blueprint(algorithm=algorithm, image_size=image_size, n_classes=n_classes)
+
+
+@app.get("/api/training/presets")
+def get_training_presets() -> dict:
+    return {"items": list_training_presets()}
+
+
+@app.post("/api/training/presets")
+def post_training_preset(payload: TrainingPresetRequest) -> dict:
+    return {"item": save_training_preset(payload.model_dump())}
+
+
+@app.delete("/api/training/presets/{preset_id}")
+def delete_preset(preset_id: str) -> dict:
+    if not delete_training_preset(preset_id):
+        raise HTTPException(status_code=404, detail="Preset introuvable.")
+    return {"ok": True}
+
+
+@app.get("/api/training/results")
+def get_training_results() -> dict:
+    return {"items": list_training_results()}
+
+
+@app.delete("/api/training/results/{result_id}")
+def delete_result(result_id: str, delete_model: bool = Query(default=False)) -> dict:
+    if not delete_training_result(result_id, delete_model=delete_model):
+        raise HTTPException(status_code=404, detail="Resultat introuvable.")
+    return {"ok": True}
 
 
 @app.get("/api/checkpoints", response_model=CheckpointsResponse)

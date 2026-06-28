@@ -22,6 +22,18 @@ def _ensure_path(path: Path) -> None:
         sys.path.insert(0, path_text)
 
 
+def _remove_path(path: Path) -> None:
+    path_text = str(path)
+    sys.path[:] = [entry for entry in sys.path if entry != path_text]
+
+
+def _clear_shadowed_numba() -> None:
+    module = sys.modules.get("numba")
+    module_file = getattr(module, "__file__", "") if module is not None else ""
+    if module_file and str(Path(module_file).resolve()).startswith(str(_CNN_ROOT.resolve())):
+        del sys.modules["numba"]
+
+
 def load_backend(use_numba: bool = False, backend: str | None = None) -> dict:
     """Return the CNN backend classes selected by name or ``use_numba``."""
     return load_backend_by_name(backend or ("numba" if use_numba else "python"))
@@ -30,6 +42,8 @@ def load_backend(use_numba: bool = False, backend: str | None = None) -> dict:
 def load_backend_by_name(name: str) -> dict:
     """Return CNN backend classes for ``python``, ``numpy`` or ``numba``."""
     if name == "numba":
+        _remove_path(_CNN_ROOT)
+        _clear_shadowed_numba()
         _ensure_path(_REPO_ROOT)
 
         try:
@@ -37,6 +51,7 @@ def load_backend_by_name(name: str) -> dict:
             from cnn.numba.convolutional_layer import ConvolutionalLayer
             from cnn.numba.flatten_layer import FlattenLayer
             from cnn.numba.fully_connected_layer import FullyConnectedLayer
+            from cnn.numba.global_average_pooling_layer import GlobalAveragePoolingLayer
             from cnn.numba.helpers import ProblemType
             from cnn.numba.pooling_layer import PoolingLayer
             from cnn.numba.relu_layer import ReLULayer
@@ -51,6 +66,7 @@ def load_backend_by_name(name: str) -> dict:
             "NeuralNetwork": NeuralNetwork,
             "ConvolutionalLayer": ConvolutionalLayer,
             "FlattenLayer": FlattenLayer,
+            "GlobalAveragePoolingLayer": GlobalAveragePoolingLayer,
             "FullyConnectedLayer": FullyConnectedLayer,
             "ProblemType": ProblemType,
             "PoolingLayer": PoolingLayer,
@@ -65,6 +81,7 @@ def load_backend_by_name(name: str) -> dict:
         from core.convolutional_layer import ConvolutionalLayer
         from core.flatten_layer import FlattenLayer
         from core.fully_connected_layer import FullyConnectedLayer
+        from core.global_average_pooling_layer import GlobalAveragePoolingLayer
         from core.helpers import ProblemType
         from core.pooling_layer import PoolingLayer
         from core.relu_layer import ReLULayer
@@ -73,6 +90,7 @@ def load_backend_by_name(name: str) -> dict:
             "NeuralNetwork": NeuralNetwork,
             "ConvolutionalLayer": ConvolutionalLayer,
             "FlattenLayer": FlattenLayer,
+            "GlobalAveragePoolingLayer": GlobalAveragePoolingLayer,
             "FullyConnectedLayer": FullyConnectedLayer,
             "ProblemType": ProblemType,
             "PoolingLayer": PoolingLayer,
@@ -89,6 +107,7 @@ def load_backend_by_name(name: str) -> dict:
             ConvolutionalLayer,
             FlattenLayer,
             FullyConnectedLayer,
+            GlobalAveragePoolingLayer,
             PoolingLayer,
             ReLULayer,
         )
@@ -97,6 +116,7 @@ def load_backend_by_name(name: str) -> dict:
             "NeuralNetwork": NeuralNetwork,
             "ConvolutionalLayer": ConvolutionalLayer,
             "FlattenLayer": FlattenLayer,
+            "GlobalAveragePoolingLayer": GlobalAveragePoolingLayer,
             "FullyConnectedLayer": FullyConnectedLayer,
             "ProblemType": ProblemType,
             "PoolingLayer": PoolingLayer,

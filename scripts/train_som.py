@@ -17,9 +17,17 @@ from src.experiments import log_run  # noqa: E402
 from src.models.som import SelfOrganizingMap  # noqa: E402
 
 
+def _resolve_dataset_root(split: str) -> Path:
+    for name in ("chest_xray", "chest_Xray"):
+        candidate = _REPO_ROOT / "data" / name / split
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"Dataset pneumonie introuvable pour le split {split}.")
+
+
 def _load_split(split: str, image_size: int, limit: int | None, seed: int):
     dataset = PneumoniaDataset(
-        root=_REPO_ROOT / "data" / "chest_xray" / split,
+        root=_resolve_dataset_root(split),
         image_size=image_size,
         output_format="flat",
         n_classes=2,
