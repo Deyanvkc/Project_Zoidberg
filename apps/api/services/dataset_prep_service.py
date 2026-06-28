@@ -148,9 +148,15 @@ def _subtype_name(filename: str) -> str:
     return "UNKNOWN"
 
 
-def _class_name_for(path_class: str, filename: str, n_classes: int) -> str | None:
-    if n_classes == 2:
+def _class_name_for(path_class: str, filename: str, label_mode: str) -> str | None:
+    if label_mode == "binary":
         return path_class
+    if label_mode == "subtype":
+        if path_class.upper() == "NORMAL":
+            return None
+        subtype = _subtype_name(filename)
+        return subtype if subtype in {"VIRUS", "BACTERIA"} else None
+    
     if path_class.upper() == "NORMAL":
         return "NORMAL"
     subtype = _subtype_name(filename)
@@ -185,7 +191,7 @@ def _process_dataset(
     resize: dict[str, Any],
     mutations: list[dict[str, Any]],
     class_targets: dict[str, Any] | None,
-    n_classes: int,
+    label_mode: str,
     seed: int,
 ) -> dict[str, Any]:
     if output_root.exists():
@@ -196,14 +202,14 @@ def _process_dataset(
     all_sources = [
         (split, source_class, path)
         for split, source_class, path in _iter_images(source_root)
-        if _class_name_for(source_class, path.name, n_classes) is not None
+        if _class_name_for(source_class, path.name, label_mode) is not None
     ]
     targets = _class_targets(class_targets)
     rng = random.Random(seed)
     sources: list[tuple[str, str, Path]] = []
     train_sources_by_class: dict[str, list[tuple[str, str, Path]]] = {}
     for split, source_class, path in all_sources:
-        class_name = _class_name_for(source_class, path.name, n_classes)
+        class_name = _class_name_for(source_class, path.name, label_mode)
         target_name = _target_name_for(source_class, path.name)
         if split == "train" and target_name in targets:
             train_sources_by_class.setdefault(target_name, []).append((split, source_class, path))
@@ -246,7 +252,7 @@ def _process_dataset(
     _set_progress("running", 0, target, "Preparation du dataset...")
 
     for split, source_class, path in sources:
-        class_name = _class_name_for(source_class, path.name, n_classes)
+        class_name = _class_name_for(source_class, path.name, label_mode)
         if class_name is None:
             continue
         target_name = _target_name_for(source_class, path.name)
@@ -465,7 +471,7 @@ def save_preparation_preset(payload: dict[str, Any]) -> dict[str, Any]:
         "mutations": _allowed_mutations(payload.get("mutations", [])),
         "class_targets": _class_targets(payload.get("class_targets", {})),
         "balance": payload.get("balance", "none"),
-        "n_classes": int(payload.get("n_classes", 2)),
+        "label_mode": payload.get("label_mode", "binary"),
         "seed": int(payload.get("seed", 42)),
     }
     items.insert(0, item)
@@ -513,7 +519,7 @@ def create_prepared_dataset(payload: dict[str, Any]) -> dict[str, Any]:
         resize=payload.get("resize", {}),
         mutations=mutations,
         class_targets=class_targets,
-        n_classes=int(payload.get("n_classes", 2)),
+        label_mode=payload.get("label_mode", "binary"),
         seed=int(payload.get("seed", 42)),
     )
     item = {
@@ -537,7 +543,7 @@ def create_prepared_dataset(payload: dict[str, Any]) -> dict[str, Any]:
         "mutations": mutations,
         "class_targets": class_targets,
         "balance": payload.get("balance", "none"),
-        "n_classes": int(payload.get("n_classes", 2)),
+        "label_mode": payload.get("label_mode", "binary"),
         "seed": int(payload.get("seed", 42)),
         "process_stats": process_stats,
     }

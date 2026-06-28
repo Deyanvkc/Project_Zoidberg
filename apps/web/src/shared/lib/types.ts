@@ -71,7 +71,7 @@ export interface PreparedDataset {
     mutations: MutationOption[];
     class_targets?: Record<string, number>;
     balance: "none" | "oversample" | "undersample" | "class_weight";
-    n_classes: 2 | 3;
+    label_mode: "binary" | "subtype" | "trinary";
     seed: number;
 }
 
@@ -84,7 +84,7 @@ export interface DataPreparationPreset {
     mutations: MutationOption[];
     class_targets?: Record<string, number>;
     balance: "none" | "oversample" | "undersample" | "class_weight";
-    n_classes: 2 | 3;
+    label_mode: "binary" | "subtype" | "trinary";
     seed: number;
 }
 

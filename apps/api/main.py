@@ -201,10 +201,11 @@ def patch_prepared(dataset_id: str, payload: RenameRequest) -> dict:
 
 @app.get("/api/models/blueprint")
 def get_model_blueprint(
-    algorithm: str = Query(default="cnn"),
+    algorithm: str = Query(default="custom_cnn"),
     image_size: int = Query(default=64, ge=24),
-    n_classes: int = Query(default=2, ge=2, le=3),
+    label_mode: str = Query(default="binary"),
 ) -> dict:
+    n_classes = 3 if label_mode == "trinary" else 2
     return model_blueprint(algorithm=algorithm, image_size=image_size, n_classes=n_classes)
 
 

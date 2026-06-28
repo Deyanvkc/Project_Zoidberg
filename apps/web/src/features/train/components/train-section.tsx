@@ -84,7 +84,7 @@ const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     pneumonia_augment: false,
     pneumonia_balance: "none",
     pneumonia_image_size: 64,
-    pneumonia_n_classes: 2,
+    pneumonia_label_mode: "binary",
     prepared_dataset_id: null,
 };
 
@@ -168,11 +168,11 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
 
     useEffect(() => {
         const preparedSize = Number(selectedPrepared?.resize?.target_size ?? form.pneumonia_image_size);
-        const preparedClasses = Number(selectedPrepared?.n_classes ?? form.pneumonia_n_classes);
-        getModelBlueprint("cnn", preparedSize, preparedClasses)
+        const preparedLabelMode = selectedPrepared?.label_mode ?? form.pneumonia_label_mode;
+        getModelBlueprint("cnn", preparedSize, preparedLabelMode)
             .then(setBlueprint)
             .catch(() => setBlueprint(null));
-    }, [form.backend, form.pneumonia_image_size, form.pneumonia_n_classes, selectedPrepared]);
+    }, [form.backend, form.pneumonia_image_size, form.pneumonia_label_mode, selectedPrepared]);
 
     useTrainingEvents({
         onEvent: useCallback((event: TrainEvent) => {
@@ -248,7 +248,14 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     const handleSavePreset = async () => {
         setError(null);
         try {
-            const response = await saveTrainingPreset(presetName, { ...form, save_base_path: modelPath });
+            let finalModelPath = modelPath;
+            if (selectedPrepared && !form.resume_from_disk) {
+                const safeName = selectedPrepared.name.replace(/[^a-z0-9_]/gi, '_');
+                if (!modelPath.includes(safeName)) {
+                    finalModelPath = `${modelPath}_${safeName}`;
+                }
+            }
+            const response = await saveTrainingPreset(presetName, { ...form, save_base_path: finalModelPath });
             setPresets((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)]);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Impossible de sauvegarder le preset.");
@@ -469,15 +476,16 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                     Activée
                                 </label>
                             </Field>
-                            <Field label="Classes" hint="2 classes = NORMAL vs PNEUMONIA (binaire). 3 classes = NORMAL vs PNEUMONIA virale vs PNEUMONIA bactérienne — tâche plus fine (le sous-typage viral/bactérien est plus difficile). Backend GPU uniquement pour l'instant.">
+                            <Field label="Classes / Classification" hint="Le mode 'Bactérie vs Virus' limite l'entraînement à la distinction des sous-types de pneumonie.">
                                 <Select
-                                    value={String(selectedPrepared?.n_classes ?? form.pneumonia_n_classes)}
+                                    value={selectedPrepared?.label_mode ?? form.pneumonia_label_mode}
                                     disabled={selectedPrepared != null}
                                     options={[
-                                        { value: "2", label: "NORMAL vs PNEUMONIA" },
-                                        { value: "3", label: "NORMAL vs VIRALE vs BACTÉRIENNE" },
+                                        { value: "binary", label: "NORMAL vs PNEUMONIA" },
+                                        { value: "subtype", label: "BACTERIA vs VIRUS" },
+                                        { value: "trinary", label: "NORMAL vs VIRUS vs BACTÉRIE" },
                                     ]}
-                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_n_classes: Number(event.target.value) === 3 ? 3 : 2 }))}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_label_mode: event.target.value as any }))}
                                 />
                             </Field>
                             <Field label="Préparation sauvegardée" hint="Configuration sauvegardée dans la page Données. Elle peut remplacer taille, classes, équilibrage et mutations.">
@@ -732,7 +740,7 @@ function PreparedDatasetSummary({ item }: { item: PreparedDataset }) {
                 <Badge variant="secondary">{item.status ?? "ready"}</Badge>
             </div>
             <p className="mt-1 text-muted-foreground">
-                Taille {String(item.resize.target_size ?? "-")}px · {item.n_classes} classes · équilibre {item.balance} · mutations {mutations.length ? mutations.join(", ") : "aucune"}
+                Taille {String(item.resize.target_size ?? "-")}px · Mode {item.label_mode} · équilibre {item.balance} · mutations {mutations.length ? mutations.join(", ") : "aucune"}
             </p>
             {item.process_stats ? (
                 <p className="mt-1 text-muted-foreground">

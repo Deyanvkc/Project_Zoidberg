@@ -39,7 +39,7 @@ export function DataPrepPage() {
     const [upscale, setUpscale] = useState("bilinear");
     const [downscale, setDownscale] = useState("bilinear");
     const [balance, setBalance] = useState<PreparedDataset["balance"]>("none");
-    const [nClasses, setNClasses] = useState<2 | 3>(2);
+    const [labelMode, setLabelMode] = useState<"binary" | "subtype" | "trinary">("binary");
     const [classTargets, setClassTargets] = useState<Record<string, string>>({});
     const [blueprints, setBlueprints] = useState<ModelBlueprint[]>([]);
     const [error, setError] = useState<string | null>(null);
@@ -64,9 +64,9 @@ export function DataPrepPage() {
                 .map(([key, value]) => [key, Number(value)]),
         ),
         balance,
-        n_classes: nClasses,
+        label_mode: labelMode,
         seed: 42,
-    }), [balance, classTargets, downscale, mutations, nClasses, name, resizeMode, squareCrop, targetSize, upscale]);
+    }), [balance, classTargets, downscale, mutations, labelMode, name, resizeMode, squareCrop, targetSize, upscale]);
 
     const targetClassNames = ["NORMAL", "VIRUS", "BACTERIA"];
 
@@ -110,10 +110,10 @@ export function DataPrepPage() {
     }, [refresh]);
 
     useEffect(() => {
-        Promise.all(["baseline", "mlp", "cnn", "som"].map((algo) => getModelBlueprint(algo, targetSize, nClasses)))
+        Promise.all(["baseline", "mlp", "cnn", "som"].map((algo) => getModelBlueprint(algo, targetSize, labelMode)))
             .then(setBlueprints)
             .catch(() => setBlueprints([]));
-    }, [targetSize, nClasses]);
+    }, [targetSize, labelMode]);
 
     useEffect(() => {
         if (!processing) return;
@@ -168,7 +168,7 @@ export function DataPrepPage() {
         setUpscale(String(preset.resize.upscale_interpolation ?? "bilinear"));
         setDownscale(String(preset.resize.downscale_interpolation ?? "bilinear"));
         setBalance(preset.balance);
-        setNClasses(preset.n_classes);
+        setLabelMode(preset.label_mode);
         setMutations((current) => current.map((mutation) => {
             const found = preset.mutations.find((m) => m.id === mutation.id);
             return found ? found : { ...mutation, enabled: false };
@@ -291,9 +291,10 @@ export function DataPrepPage() {
                                 ]} />
                             </Field>
                             <Field label="Classes" hint="Nombre de sorties du modele. 2 classes separe NORMAL et PNEUMONIA. 3 classes separe NORMAL, VIRUS et BACTERIA quand les noms de fichiers permettent ce sous-typage.">
-                                <Select value={String(nClasses)} onChange={(event) => setNClasses(Number(event.target.value) === 3 ? 3 : 2)} options={[
-                                    { value: "2", label: "2 classes" },
-                                    { value: "3", label: "3 classes" },
+                                <Select value={labelMode} onChange={(event) => setLabelMode(event.target.value as any)} options={[
+                                    { value: "binary", label: "NORMAL vs PNEUMONIA" },
+                                    { value: "subtype", label: "VIRUS vs BACTERIA" },
+                                    { value: "trinary", label: "NORMAL vs VIRUS vs BACTÉRIE" },
                                 ]} />
                             </Field>
                             <Field label="Upscaling" hint="Methode utilisee quand une image source est plus petite que la taille cible et doit etre agrandie. Bilinear est un compromis stable ; Lanczos peut etre plus net.">

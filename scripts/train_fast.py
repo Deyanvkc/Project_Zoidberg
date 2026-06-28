@@ -84,17 +84,19 @@ def _iter_split_batches(ds, indices, batch_size, phase, progress_callback=None):
         yield np.asarray(X, dtype="float32"), np.asarray(y), total, total
 
 
-def _streaming_split(root, image_size, n_classes, limit, augment, balance, seed):
-    ds = _build_streaming_dataset(root, image_size, n_classes, augment, balance, seed)
+def _streaming_split(root, image_size, label_mode, limit, augment, balance, seed):
+    ds = _build_streaming_dataset(root, image_size, label_mode, augment, balance, seed)
     indices = _select_streaming_indices(ds, limit, balance, seed)
     return ds, indices
 
 
-def _decode_split(root, image_size, n_classes, limit, augment, balance, seed, progress_callback=None):
-    label_mode = "trinary" if n_classes == 3 else "binary"
+def _decode_split(root, image_size, label_mode, limit, augment, balance, seed, progress_callback=None):
+    n_classes = 3 if label_mode == "trinary" else 2
+    subset = "pneumonia_only" if label_mode == "subtype" else "all"
+    
     ds = PneumoniaDataset(
         root=root, image_size=image_size, output_format="tensor3d",
-        n_classes=n_classes, label_mode=label_mode,
+        n_classes=n_classes, label_mode=label_mode, subset=subset,
         augmentations=([
             ("rotation", {"max_angle": 10, "p": 0.5}),
             ("zoom", {"scale_min": 0.9, "scale_max": 1.1, "p": 0.5}),
@@ -119,7 +121,7 @@ def _decode_split(root, image_size, n_classes, limit, augment, balance, seed, pr
 def _load_split(
     root,
     image_size,
-    n_classes,
+    label_mode,
     limit,
     augment,
     balance,
@@ -136,9 +138,9 @@ def _load_split(
     affectent le contenu), puis rechargé en ~1 s.
     """
     if not use_cache:
-        return _decode_split(root, image_size, n_classes, limit, augment, balance, seed, progress_callback)
+        return _decode_split(root, image_size, label_mode, limit, augment, balance, seed, progress_callback)
 
-    key_src = json.dumps([Path(root).name, image_size, n_classes, limit,
+    key_src = json.dumps([Path(root).name, image_size, label_mode, limit,
                           bool(augment), balance, seed], sort_keys=True)
     key = hashlib.md5(key_src.encode()).hexdigest()[:16]
     cache = _CACHE_DIR / f"{Path(root).name}_{image_size}_{key}.npz"

@@ -28,8 +28,8 @@ export interface StartTrainingPayload {
     pneumonia_augment: boolean;
     pneumonia_balance: BalanceStrategy;
     pneumonia_image_size: number;
-    /** 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRALE vs BACTÉRIENNE (backend gpu) */
-    pneumonia_n_classes: 2 | 3;
+    /** binary = NORMAL vs PNEUMONIA ; subtype = VIRUS vs BACTERIA ; trinary = NORMAL vs VIRALE vs BACTÉRIENNE */
+    pneumonia_label_mode: "binary" | "subtype" | "trinary";
     prepared_dataset_id: string | null;
 }
 
@@ -50,7 +50,7 @@ export interface TrainingResult {
     dataset?: string;
     prepared_dataset_id?: string | null;
     image_size?: number;
-    n_classes?: number;
+    label_mode?: "binary" | "subtype" | "trinary";
     epochs?: number;
     batch_size?: number;
     learning_rate?: number;

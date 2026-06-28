@@ -158,7 +158,7 @@ def _resolve_dataset_root(split: str, dataset_root: str | Path | None = None) ->
 def load_pneumonia_split(
     split: str,
     image_size: int = 64,
-    n_classes: int = 2,
+    label_mode: str = "binary",
     augment: bool = False,
     balance: str | None = None,
     limit: int | None = None,
@@ -184,7 +184,9 @@ def load_pneumonia_split(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=n_classes,
+        n_classes=3 if label_mode == "trinary" else 2,
+        label_mode=label_mode,
+        subset="pneumonia_only" if label_mode == "subtype" else "all",
         augmentations=augmentations,
         balance_strategy=balance,
         seed=seed,
@@ -215,7 +217,7 @@ def load_pneumonia_split(
         if verbose:
             print(f"[limit] echantillonne {len(X)} images (ratio classes preserve)")
 
-    y_onehot = [_one_hot(lab, n_classes) for lab in y_raw]
+    y_onehot = [_one_hot(lab, 3 if label_mode == "trinary" else 2) for lab in y_raw]
     return X, y_onehot, y_raw
 
 
@@ -263,7 +265,7 @@ def _limit_indices_stratified(
 
 def load_pneumonia_train_val(
     image_size: int = 64,
-    n_classes: int = 2,
+    label_mode: str = "binary",
     augment: bool = False,
     balance: str | None = None,
     train_limit: int | None = None,
@@ -285,7 +287,7 @@ def load_pneumonia_train_val(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=n_classes,
+        label_mode=label_mode,
         augmentations=[],
         balance_strategy=None,
         seed=seed,
@@ -299,7 +301,7 @@ def load_pneumonia_train_val(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=n_classes,
+        label_mode=label_mode,
         augmentations=_default_augmentations(augment),
         balance_strategy=None,
         seed=seed,
@@ -309,7 +311,7 @@ def load_pneumonia_train_val(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=n_classes,
+        label_mode=label_mode,
         augmentations=[],
         balance_strategy=None,
         seed=seed,
@@ -336,13 +338,15 @@ def load_pneumonia_train_val(
             f"val_ratio={val_ratio}"
         )
 
+    n_classes = 3 if label_mode == "trinary" else 2
     tr_y = [_one_hot(lab, n_classes) for lab in tr_raw]
     va_y = [_one_hot(lab, n_classes) for lab in va_raw]
     return tr_X, tr_y, tr_raw, va_X, va_y, va_raw
 
 
-def _classification_report_for_network(network, X: list, y: list[int], n_classes: int) -> dict:
+def _classification_report_for_network(network, X: list, y: list[int], label_mode: str) -> dict:
     y_pred: list[int] = []
+    n_classes = 3 if label_mode == "trinary" else 2
     y_proba: list[float] | None = [] if n_classes == 2 else None
     for sample in X:
         out = network.predict(sample)
@@ -350,13 +354,17 @@ def _classification_report_for_network(network, X: list, y: list[int], n_classes
         y_pred.append(pred)
         if y_proba is not None:
             y_proba.append(float(out[1]))
-    class_names = ["NORMAL", "PNEUMONIA"] if n_classes == 2 else ["NORMAL", "VIRUS", "BACTERIA"]
+            
+    if label_mode == "binary": class_names = ["NORMAL", "PNEUMONIA"]
+    elif label_mode == "subtype": class_names = ["VIRUS", "BACTERIA"]
+    else: class_names = ["NORMAL", "VIRUS", "BACTERIA"]
+    
     return classification_report(
         y,
         y_pred,
         y_proba=y_proba,
         n_classes=n_classes,
-        class_names=class_names[:n_classes],
+        class_names=class_names,
     )
 
 
@@ -367,7 +375,7 @@ def train_pneumonia(
     learning_rate: float = 0.001,
     batch_size: int = 16,
     image_size: int = 64,
-    n_classes: int = 2,
+    label_mode: str = "binary",
     backend_name: str = "python",
     augment: bool = False,
     balance: str | None = None,
@@ -397,7 +405,7 @@ def train_pneumonia(
 
     print("[load] train ...")
     tr_X, tr_y, tr_raw, va_X, _, va_raw = load_pneumonia_train_val(
-        image_size=image_size, n_classes=n_classes,
+        image_size=image_size, label_mode=label_mode,
         augment=augment, balance=balance,
         train_limit=train_limit, val_ratio=val_ratio, seed=seed,
     )
@@ -412,13 +420,14 @@ def train_pneumonia(
     print("[load] test ...")
     te_X, _, te_raw = load_pneumonia_split(
         "test",
-        image_size=image_size, n_classes=n_classes,
+        image_size=image_size, label_mode=label_mode,
         augment=False, balance=None,  # jamais d'aug ni de balancing sur le test
         limit=test_limit, seed=seed,
     )
     print(f"[load] test : {len(te_X)} images")
 
     print("[build] reseau ...")
+    n_classes = 3 if label_mode == "trinary" else 2
     network = build_pneumonia_network(backend, image_size=image_size, n_classes=n_classes)
 
     # --- Early stopping local -----------------------------------------
@@ -469,7 +478,7 @@ def train_pneumonia(
     print(f"[train] termine en {elapsed:.1f}s")
 
     # Final eval
-    report = _classification_report_for_network(network, te_X, te_raw, n_classes)
+    report = _classification_report_for_network(network, te_X, te_raw, label_mode)
     acc = report["accuracy"]
     print(f"[done] test accuracy finale = {acc * 100:.2f}%")
 
@@ -485,7 +494,7 @@ def train_pneumonia(
             "balance": balance,
             "val_ratio": val_ratio,
             "image_size": image_size,
-            "n_classes": n_classes,
+            "label_mode": label_mode,
         }
         save_training_state(network, output_path, training_meta=meta)
         print(f"[save] checkpoint ecrit dans {output_path}.json")
@@ -502,7 +511,7 @@ def train_pneumonia(
         "test_limit": test_limit,
         "val_ratio": val_ratio,
         "backend": backend["name"],
-        "n_classes": n_classes,
+        "label_mode": label_mode,
         "activation": "relu",
         "hidden": "",
         "augment": augment,
@@ -551,7 +560,7 @@ def main(argv: list[str] | None = None) -> None:
         learning_rate=args.learning_rate,
         batch_size=args.batch_size,
         image_size=args.image_size,
-        n_classes=args.n_classes,
+        label_mode="trinary" if args.n_classes == 3 else "binary",
         backend_name=args.backend,
         augment=args.augment,
         balance=args.balance,

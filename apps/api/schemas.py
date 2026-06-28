@@ -32,8 +32,8 @@ class TrainStartRequest(BaseModel):
     pneumonia_augment: bool = False
     pneumonia_balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
     pneumonia_image_size: int = Field(default=64, ge=24)
-    # 2 = NORMAL vs PNEUMONIA ; 3 = NORMAL vs VIRAL vs BACTERIAL
-    pneumonia_n_classes: Literal[2, 3] = 2
+    # Tâche de classification cible
+    pneumonia_label_mode: Literal["binary", "subtype", "trinary"] = "binary"
     prepared_dataset_id: str | None = None
 
 
@@ -54,7 +54,7 @@ class DataPreparationPresetRequest(BaseModel):
     mutations: list[dict[str, Any]] = Field(default_factory=list)
     class_targets: dict[str, int | None] = Field(default_factory=dict)
     balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
-    n_classes: Literal[2, 3] = 2
+    label_mode: Literal["binary", "subtype", "trinary"] = "binary"
     seed: int = 42
 
 
@@ -64,7 +64,7 @@ class PreparedDatasetCreateRequest(BaseModel):
     mutations: list[dict[str, Any]] = Field(default_factory=list)
     class_targets: dict[str, int | None] = Field(default_factory=dict)
     balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
-    n_classes: Literal[2, 3] = 2
+    label_mode: Literal["binary", "subtype", "trinary"] = "binary"
     seed: int = 42
 
 

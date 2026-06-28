@@ -7,7 +7,7 @@ export interface PreparedDatasetPayload {
     mutations: MutationOption[];
     class_targets: Record<string, number | null>;
     balance: PreparedDataset["balance"];
-    n_classes: 2 | 3;
+    label_mode: "binary" | "subtype" | "trinary";
     seed: number;
 }
 
@@ -67,8 +67,8 @@ export function deletePreparedDataset(id: string) {
     return apiFetch<{ ok: boolean }>(`/api/data/prepared/${id}`, { method: "DELETE" });
 }
 
-export function getModelBlueprint(algorithm: string, imageSize: number, nClasses: number) {
+export function getModelBlueprint(algorithm: string, imageSize: number, labelMode: string) {
     return apiFetch<ModelBlueprint>(
-        `/api/models/blueprint?algorithm=${encodeURIComponent(algorithm)}&image_size=${imageSize}&n_classes=${nClasses}`,
+        `/api/models/blueprint?algorithm=${encodeURIComponent(algorithm)}&image_size=${imageSize}&label_mode=${labelMode}`,
     );
 }

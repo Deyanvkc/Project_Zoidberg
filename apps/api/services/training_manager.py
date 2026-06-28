@@ -87,7 +87,7 @@ class TrainingManager:
             "shuffle": True,
             "prepared_dataset_id": None,
             "pneumonia_image_size": 64,
-            "pneumonia_n_classes": 2,
+            "pneumonia_label_mode": "binary",
             "best_epoch_loss": float("inf"),
             "patience_counter": 0,
             "current_epoch": 0,
@@ -131,7 +131,7 @@ class TrainingManager:
             "shuffle": self._session.get("shuffle", True),
             "prepared_dataset_id": self._session.get("prepared_dataset_id"),
             "pneumonia_image_size": self._session.get("pneumonia_image_size"),
-            "pneumonia_n_classes": self._session.get("pneumonia_n_classes"),
+            "pneumonia_label_mode": self._session.get("pneumonia_label_mode"),
         }
 
     def _restore_session_from_meta_locked(self, meta: dict[str, Any]) -> None:
@@ -389,7 +389,7 @@ class TrainingManager:
                 break
 
     def _run_fast_gpu_training(self, *, dataset_choice, image_size, augment, balance,
-                               n_classes, total_epochs, batch_size, train_limit, test_limit,
+                               label_mode, total_epochs, batch_size, train_limit, test_limit,
                                learning_rate, lr_decay, save_path, data_root: str | None = None,
                                device: str = "gpu") -> None:
         """Entraînement batché (GPU/CuPy ou CPU) via FastConvNet, streamé par epoch.
@@ -434,11 +434,14 @@ class TrainingManager:
             raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
         if not data.exists():
             raise FileNotFoundError(f"Dataset préparé introuvable : {data}")
+        
+        n_classes = 3 if label_mode == "trinary" else 2
+        
         train_ds, train_indices = _streaming_split(
-            data / "train", image_size, n_classes, train_limit, augment, bal, 42
+            data / "train", image_size, label_mode, train_limit, augment, bal, 42
         )
         test_ds, test_indices = _streaming_split(
-            data / "test", image_size, n_classes, test_limit, False, None, 42
+            data / "test", image_size, label_mode, test_limit, False, None, 42
         )
         with self._lock:
             self._set_status_locked("running", "Entraînement streaming batché")
@@ -668,7 +671,7 @@ class TrainingManager:
                 "dataset": self._session.get("dataset"),
                 "prepared_dataset_id": self._session.get("prepared_dataset_id"),
                 "image_size": self._session.get("pneumonia_image_size"),
-                "n_classes": self._session.get("pneumonia_n_classes"),
+                "label_mode": self._session.get("pneumonia_label_mode"),
                 "epochs": self._session.get("completed_epochs") or self._session.get("total_epochs"),
                 "batch_size": self._session.get("batch_size"),
                 "learning_rate": self._session.get("learning_rate"),
@@ -689,7 +692,7 @@ class TrainingManager:
         image_size: int,
         augment: bool,
         balance: str,
-        n_classes: int,
+        label_mode: str,
         total_epochs: int,
         start_epoch: int,
         batch_size: int,
@@ -767,10 +770,10 @@ class TrainingManager:
             self._set_step_locked("preparation", "running", "Indexation du dataset sans chargement complet en RAM.")
 
         train_ds, train_indices = _streaming_split(
-            data / "train", image_size, n_classes, train_limit, augment, bal, 42
+            data / "train", image_size, label_mode, train_limit, augment, bal, 42
         )
         test_ds, test_indices = _streaming_split(
-            data / "test", image_size, n_classes, test_limit, False, None, 42
+            data / "test", image_size, label_mode, test_limit, False, None, 42
         )
         if not train_indices:
             raise ValueError("Aucune image train disponible pour l'entrainement Numba.")
@@ -1063,14 +1066,14 @@ class TrainingManager:
             pneumonia_augment = bool(payload.get("pneumonia_augment", False))
             pneumonia_balance = str(payload.get("pneumonia_balance", "none"))
             pneumonia_image_size = int(payload.get("pneumonia_image_size", 64))
-            pneumonia_n_classes = int(payload.get("pneumonia_n_classes", 2))
+            pneumonia_label_mode = str(payload.get("pneumonia_label_mode", "binary"))
             prepared_dataset_id = payload.get("prepared_dataset_id")
             prepared_dataset = get_prepared_dataset(str(prepared_dataset_id)) if prepared_dataset_id else None
             prepared_dataset_root: str | None = None
             if prepared_dataset is not None:
                 resize_cfg = prepared_dataset.get("resize", {})
                 pneumonia_image_size = int(resize_cfg.get("target_size") or pneumonia_image_size)
-                pneumonia_n_classes = int(prepared_dataset.get("n_classes") or pneumonia_n_classes)
+                pneumonia_label_mode = str(prepared_dataset.get("label_mode") or pneumonia_label_mode)
                 pneumonia_balance = str(prepared_dataset.get("balance") or pneumonia_balance)
                 pneumonia_augment = False
                 prepared_dataset_root = str(prepared_dataset.get("dataset_path") or "")
@@ -1131,7 +1134,7 @@ class TrainingManager:
                 self._session["shuffle"] = shuffle
                 self._session["prepared_dataset_id"] = prepared_dataset_id
                 self._session["pneumonia_image_size"] = pneumonia_image_size
-                self._session["pneumonia_n_classes"] = pneumonia_n_classes
+                self._session["pneumonia_label_mode"] = pneumonia_label_mode
 
             s_backend = self._session["backend_name"] or backend
             s_lr = self._session["learning_rate"]
@@ -1385,7 +1388,7 @@ class TrainingManager:
                 self._run_fast_gpu_training(
                     dataset_choice=dataset_choice, image_size=pneumonia_image_size,
                     augment=pneumonia_augment, balance=pneumonia_balance,
-                    n_classes=pneumonia_n_classes,
+                    label_mode=pneumonia_label_mode,
                     total_epochs=total_epochs, batch_size=s_batch_size,
                     train_limit=s_train_limit, test_limit=s_test_limit,
                     learning_rate=s_lr, lr_decay=s_lr_decay, save_path=s_save_path,
@@ -1400,7 +1403,7 @@ class TrainingManager:
                     image_size=pneumonia_image_size,
                     augment=pneumonia_augment,
                     balance=pneumonia_balance,
-                    n_classes=pneumonia_n_classes,
+                    label_mode=pneumonia_label_mode,
                     total_epochs=total_epochs,
                     start_epoch=start_epoch,
                     batch_size=s_batch_size,
@@ -1497,7 +1500,7 @@ class TrainingManager:
                     build_network_fn = lambda: MLPWrapper(input_size=pneumonia_image_size * pneumonia_image_size, mlp_hidden_size=s_mlp_hidden_size)
                 else:
                     build_network_fn = lambda: train_cnn.build_pneumonia_network(
-                        backend_module, image_size=pneumonia_image_size, n_classes=2,
+                        backend_module, image_size=pneumonia_image_size, n_classes=3 if pneumonia_label_mode == "trinary" else 2,
                     )
             else:
                 raise ValueError(f"dataset inconnu : {dataset_choice}")
