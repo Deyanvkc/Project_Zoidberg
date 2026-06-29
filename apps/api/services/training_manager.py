@@ -465,6 +465,8 @@ class TrainingManager:
             samples = []
             seen: set[int] = set()
             for Xb, yb, _done, _total in _iter_split_batches(train_ds, train_indices, 1, "preview"):
+                if self._stop_flag and self._stop_flag.is_set():
+                    break  # stop demandé pendant la préparation : on n'attend pas la fin du décodage
                 label = int(yb[0])
                 if label in seen:
                     continue

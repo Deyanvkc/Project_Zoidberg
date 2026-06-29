@@ -217,6 +217,19 @@ class PneumoniaDataset:
                 else:
                     skipped_unknown_subtype += 1
 
+        # Layout "préparé" (dashboard) : sous-types dans des dossiers explicites
+        # VIRUS/ et BACTERIA/ (le Kaggle brut, lui, regroupe tout sous PNEUMONIA/
+        # avec le sous-type dans le nom de fichier). Sans ce bloc, un dataset
+        # préparé en NORMAL/VIRUS/BACTERIA ne chargerait QUE les NORMAL.
+        for sub_dir, sub in ((self.root / "VIRUS", 0), (self.root / "BACTERIA", 1)):
+            for p in self._list_images(sub_dir):
+                if self.label_mode == "binary":
+                    index.append((p, 1))                     # PNEUMONIA
+                elif self.label_mode == "subtype":
+                    index.append((p, sub))                   # VIRUS=0, BACTERIA=1
+                elif self.label_mode == "trinary":
+                    index.append((p, 1 if sub == 0 else 2))  # VIRUS=1, BACTERIA=2
+
         if self.verbose:
             counts: dict[int, int] = {}
             for _, lab in index:

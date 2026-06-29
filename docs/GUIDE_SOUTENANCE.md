@@ -65,11 +65,23 @@ PNEUMONIA. Onglet *Train* : lancer un entraînement streamé en direct (perte + 
 .venv\Scripts\jupyter lab notebooks\        # 01 -> 12, tous déjà exécutés
 ```
 
-### 2.6 Régénérer le rapport
+> `jupyter lab` introuvable ? `jupyterlab` n'est pas installé :
+> `.venv\Scripts\pip install jupyterlab` (ou installer tout `requirements.txt`).
+
+### 2.6 Pré-rendre tous les notebooks + régénérer le rapport
 
 ```powershell
+# Ré-exécute les notebooks 01–12 en place (sorties + figures intégrées).
+# Exclut REPORT.ipynb, qui est reconstruit par generate_report.py.
+.venv\Scripts\python -m jupyter nbconvert --to notebook --execute --inplace `
+  --ExecutePreprocessor.timeout=600 notebooks\0*.ipynb notebooks\1*.ipynb
+
+# Rapport HTML autoportant (figures intégrées)
 .venv\Scripts\python scripts\generate_report.py     # -> docs/REPORT.html
-# PDF : chrome --headless=new --no-pdf-header-footer --print-to-pdf="docs/SYNTHESIS.pdf" "file:///<abs>/docs/REPORT.html"
+
+# PDF de synthèse (impression headless du HTML)
+chrome --headless=new --no-pdf-header-footer `
+  --print-to-pdf="docs/SYNTHESIS.pdf" "file:///<chemin-absolu>/docs/REPORT.html"
 ```
 
 ---
