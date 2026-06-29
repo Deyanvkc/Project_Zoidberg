@@ -77,7 +77,16 @@ class SelfOrganizingMap:
 
     winner = bmu
 
-    def train(self, X: Sequence[Sequence[float]], epochs: int = 10, verbose: bool = False) -> None:
+    def train(self, X: Sequence[Sequence[float]], epochs: int = 10, verbose: bool = False,
+              on_epoch_end=None, should_stop=None) -> None:
+        """Entraîne la carte (compétition + voisinage gaussien décroissant).
+
+        Args:
+            on_epoch_end: callback optionnel ``(epoch, quantization_error)`` appelé
+                après chaque époque — pour streamer la convergence côté dashboard.
+            should_stop: callable optionnel renvoyant True pour interrompre
+                proprement entre deux époques (bouton Stop).
+        """
         if not X:
             raise ValueError("X must contain at least one sample")
         if epochs < 1:
@@ -95,6 +104,8 @@ class SelfOrganizingMap:
         self.qe_history = []
 
         for epoch in range(epochs):
+            if should_stop is not None and should_stop():
+                break
             indices = list(range(len(X)))
             rng.shuffle(indices)
             for sample_index in indices:
@@ -120,6 +131,8 @@ class SelfOrganizingMap:
             self.qe_history.append(qe)
             if verbose:
                 print(f"Epoch {epoch + 1}/{epochs} - quantization_error={qe:.4f}")
+            if on_epoch_end is not None:
+                on_epoch_end(epoch, qe)
 
     def quantization_error(self, X: Sequence[Sequence[float]]) -> float:
         errors = []

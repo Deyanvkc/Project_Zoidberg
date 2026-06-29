@@ -424,8 +424,10 @@ class TrainingManager:
             self._set_step_locked("initialisation", "completed", "Backend rapide initialisé.")
             self._set_step_locked("preparation", "running", "Décodage des images et lecture du cache disque.")
         self._emit("state", message="Decodage des images lance.")
-        _flog("[fast] décodage des images… (~70 s au 1er run pour ce réglage, "
-              "quasi instantané ensuite grâce au cache disque)")
+        _approx = "tout le train (~38 000 images)" if train_limit in (None, 0) else f"{int(train_limit)} images"
+        _flog(f"[fast] décodage de {_approx} à {image_size}px (1er run uniquement ; "
+              f"le temps croît avec image_size² × nombre d'images, puis quasi "
+              f"instantané grâce au cache disque)")
 
         bal = None if balance == "none" else balance
         data = (REPO_ROOT / data_root) if data_root else next((REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
@@ -659,6 +661,509 @@ class TrainingManager:
             self._set_status_locked(
                 "stopped" if stopped else "completed",
                 "Entraînement arrêté" if stopped else "Entraînement terminé")
+        self._emit("stopped" if stopped else "completed", message=self._message)
+        return
+
+    def _save_simple_model(self, net, algorithm: str, input_size: int, save_path: str) -> str:
+        """Sauvegarde un modèle MLP/Baseline dans un JSON taggé model_type.
+
+        Format léger, distinct du checkpoint CNN unifié ; relu par un loader
+        format-aware côté Evaluate/Predict."""
+        import json as _json
+        from pathlib import Path as _Path
+
+        p = _Path(save_path)
+        if p.suffix != ".json":
+            p = p.with_suffix(".json")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        m = net.model
+        if algorithm == "baseline":
+            payload = {
+                "format_version": 1, "model_type": "baseline", "input_size": input_size,
+                "w": [float(v) for v in m.w], "b": float(m.b),
+            }
+        else:
+            payload = {
+                "format_version": 1, "model_type": "mlp", "input_size": input_size,
+                "hidden": int(m.neurones), "hidden_activation": m.hidden_activation,
+                "W1": [[float(v) for v in row] for row in m.W1], "B1": [float(v) for v in m.B1],
+                "W2": [float(v) for v in m.W2], "B2": float(m.B2),
+            }
+        p.write_text(_json.dumps(payload))
+        return str(p)
+
+    def _run_simple_pneumonia_training(self, *, algorithm, mlp_hidden_size, image_size,
+                                       augment, balance, label_mode, total_epochs,
+                                       batch_size, train_limit, test_limit,
+                                       learning_rate, lr_decay, save_path,
+                                       data_root: str | None = None) -> None:
+        """Entraînement streaming MLP / Baseline (régression) sur pneumonia.
+
+        Modèles de comparaison binaires (NORMAL vs PNEUMONIA), entraînés par
+        mini-batch via leur ``train_step`` avec le même streaming par epoch que
+        le chemin CNN rapide. Pur NumPy/Python (pas de GPU). Évite la boucle
+        générique ``network.train`` que ces wrappers n'implémentent pas."""
+        import time as _t
+
+        import numpy as _np
+
+        from scripts.train_fast import _iter_split_batches, _streaming_split
+        from .legacy_models import BaselineWrapper, MLPWrapper
+        from .mnist_service import clear_model_cache, set_model_cache
+
+        def _flog(line: str) -> None:
+            with self._lock:
+                self._append_log_locked(line)
+            self._emit("log", message=line)
+
+        # Ces modèles sont binaires : trinary/subtype non supportés ici.
+        if label_mode != "binary":
+            _flog(f"[simple] {algorithm} est binaire — entraînement forcé en NORMAL vs PNEUMONIA "
+                  f"(mode '{label_mode}' ignoré).")
+            label_mode = "binary"
+
+        input_size = image_size * image_size
+        _flog(f"[simple] {algorithm} input={input_size} (NORMAL vs PNEUMONIA)")
+        with self._lock:
+            self._set_status_locked("running", "Décodage des images…")
+            self._set_step_locked("initialisation", "completed", "Modèle de comparaison initialisé.")
+            self._set_step_locked("preparation", "running", "Décodage des images.")
+        self._emit("state", message="Decodage des images lance.")
+        _approx = "tout le train (~38 000 images)" if train_limit in (None, 0) else f"{int(train_limit)} images"
+        _flog(f"[simple] décodage de {_approx} à {image_size}px…")
+
+        bal = None if balance == "none" else balance
+        data = (REPO_ROOT / data_root) if data_root else next(
+            (REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
+             if (REPO_ROOT / "data" / n).exists()), None)
+        if data is None or not data.exists():
+            raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
+
+        train_ds, train_indices = _streaming_split(
+            data / "train", image_size, label_mode, train_limit, augment, bal, 42)
+        test_ds, test_indices = _streaming_split(
+            data / "test", image_size, label_mode, test_limit, False, None, 42)
+        with self._lock:
+            self._set_step_progress_locked(
+                "preparation", 1,
+                f"Index prêt : train={len(train_indices)} images ; test={len(test_indices)} images.")
+            self._set_step_locked("training", "running", "Entraînement par mini-batch.")
+        self._emit("state", message="Index des images prêt.")
+
+        net = (BaselineWrapper(input_size=input_size) if algorithm == "baseline"
+               else MLPWrapper(input_size=input_size, mlp_hidden_size=mlp_hidden_size))
+        _flog(f"[simple] streaming train={len(train_indices)} test={len(test_indices)} - go")
+
+        best_acc = -1.0
+        lr = float(learning_rate)
+        for ep in range(total_epochs):
+            if self._stop_flag and self._stop_flag.is_set():
+                break
+            t0 = _t.monotonic()
+            train_loss_sum = 0.0
+            train_seen = 0
+            for Xb, yb, done, total in _iter_split_batches(train_ds, train_indices, batch_size, "train"):
+                if self._stop_flag and self._stop_flag.is_set():
+                    break
+                loss_batch = float(net.train_step(Xb, yb, lr))
+                train_loss_sum += loss_batch * len(yb)
+                train_seen += len(yb)
+                global_pct = int(((ep + (done / max(total, 1))) / max(total_epochs, 1)) * 100)
+                with self._lock:
+                    self._session["current_epoch"] = ep + 1
+                    self._session["current_step"] = done
+                    self._session["current_loss"] = loss_batch
+                    self._session["progress_pct"] = global_pct
+                    self._set_step_progress_locked(
+                        "training", global_pct,
+                        f"Epoch {ep + 1}/{total_epochs}: batch {done}/{total}, loss={loss_batch:.4f}.")
+                if done == total or done % max(batch_size * 10, 1) == 0:
+                    self._emit("state", message=f"Train {done}/{total}")
+
+            correct = 0
+            test_seen = 0
+            for Xb, yb, _done, _total in _iter_split_batches(
+                    test_ds, test_indices, max(batch_size, 32), "test"):
+                proba = _np.asarray(net.forward(Xb))
+                correct += int((proba.argmax(axis=1) == _np.asarray(yb)).sum())
+                test_seen += len(yb)
+
+            acc = float(correct / max(test_seen, 1))
+            loss = float(train_loss_sum / max(train_seen, 1))
+            speed = train_seen / max(_t.monotonic() - t0, 1e-9)
+            with self._lock:
+                self._session["completed_epochs"] = ep + 1
+                self._session["epoch_losses"].append(loss)
+                self._session["epoch_accuracies"].append(acc)
+                self._session["progress_pct"] = int((ep + 1) / max(total_epochs, 1) * 100)
+                self._set_step_progress_locked(
+                    "training", self._session["progress_pct"],
+                    f"Époque {ep + 1}/{total_epochs} terminée.")
+            _flog(f"[epoch {ep + 1}/{total_epochs}] loss={loss:.4f} "
+                  f"test_acc={acc * 100:.2f}% ({speed:.0f} img/s)")
+            best_acc = max(best_acc, acc)
+            lr *= float(lr_decay)
+            self._emit("epoch_end", data={"epoch": ep})
+
+        stopped = bool(self._stop_flag and self._stop_flag.is_set())
+        with self._lock:
+            self._set_step_locked("preparation", "completed", "Décodage terminé.")
+            if stopped:
+                self._set_step_locked("training", "stopped", "Entraînement arrêté.")
+            else:
+                self._set_step_locked("training", "completed", "Toutes les époques sont terminées.")
+                self._set_step_locked("evaluation", "completed", "Accuracy test calculée.")
+            if save_path:
+                self._set_step_locked("saving", "running", "Sauvegarde du modèle.")
+                saved = self._save_simple_model(net, algorithm, input_size, save_path)
+                try:
+                    set_model_cache(net, saved, "numpy")
+                except Exception:
+                    clear_model_cache()
+                self._append_log_locked(
+                    f"[{'stopped' if stopped else 'done'}] meilleur test_acc="
+                    f"{max(best_acc, 0) * 100:.2f}% sauvegardé -> {saved}")
+                self._set_step_locked("saving", "completed", "Modèle sauvegardé.")
+            if not stopped:
+                self._session["progress_pct"] = 100
+                self._complete_open_steps_locked()
+            self._record_result_from_session_locked(status="stopped" if stopped else "completed")
+            self._set_status_locked(
+                "stopped" if stopped else "completed",
+                "Entraînement arrêté" if stopped else "Entraînement terminé")
+        self._emit("stopped" if stopped else "completed", message=self._message)
+        return
+
+    def _train_fast_stage(self, *, data, image_size, label_mode, augment, balance,
+                          stage_epochs, batch_size, train_limit, test_limit,
+                          learning_rate, lr_decay, device, stage_name,
+                          epoch_offset, epoch_total_all, tmp_path):
+        """Entraîne UN étage CNN (FastConvNet, 2 classes) et renvoie (best_net, best_acc).
+
+        La progression est décalée par ``epoch_offset`` sur ``epoch_total_all``
+        pour qu'une cascade à 2 étages remplisse une seule barre 0→100 %."""
+        import time as _t
+
+        import numpy as _np
+
+        from cnn.fast_backend import FastConvNet, build_fast_pneumonia_net
+        from scripts.train_fast import _iter_split_batches, _streaming_split
+
+        def _flog(line: str) -> None:
+            with self._lock:
+                self._append_log_locked(line)
+            self._emit("log", message=line)
+
+        bal = None if balance == "none" else balance
+        _flog(f"[cascade:{stage_name}] décodage ({label_mode})…")
+        train_ds, train_idx = _streaming_split(data / "train", image_size, label_mode, train_limit, augment, bal, 42)
+        test_ds, test_idx = _streaming_split(data / "test", image_size, label_mode, test_limit, False, None, 42)
+        _flog(f"[cascade:{stage_name}] train={len(train_idx)} test={len(test_idx)} images")
+
+        net = build_fast_pneumonia_net(image_size, 2, device=device)
+        dev = getattr(net, "device", "cpu")
+        best_acc = -1.0
+        lr = float(learning_rate)
+        for ep in range(stage_epochs):
+            if self._stop_flag and self._stop_flag.is_set():
+                break
+            t0 = _t.monotonic()
+            loss_sum = 0.0
+            seen = 0
+            for Xb, yb, done, total in _iter_split_batches(train_ds, train_idx, batch_size, "train"):
+                if self._stop_flag and self._stop_flag.is_set():
+                    break
+                loss_batch = float(net.train_batch(Xb, yb, learning_rate=lr))
+                loss_sum += loss_batch * len(yb)
+                seen += len(yb)
+                gpct = int(((epoch_offset + ep + done / max(total, 1)) / max(epoch_total_all, 1)) * 100)
+                with self._lock:
+                    self._session["current_epoch"] = epoch_offset + ep + 1
+                    self._session["current_step"] = done
+                    self._session["current_loss"] = loss_batch
+                    self._session["progress_pct"] = gpct
+                    self._set_step_progress_locked(
+                        "training", gpct,
+                        f"{stage_name} epoch {ep + 1}/{stage_epochs}: batch {done}/{total}, loss={loss_batch:.4f}.")
+                if done == total or done % max(batch_size * 10, 1) == 0:
+                    self._emit("state", message=f"{stage_name} train {done}/{total}")
+
+            correct = 0
+            tseen = 0
+            for Xb, yb, _d, _t2 in _iter_split_batches(test_ds, test_idx, max(batch_size, 32), "test"):
+                proba = _np.asarray(net.predict_proba(Xb))
+                correct += int((proba.argmax(axis=1) == _np.asarray(yb)).sum())
+                tseen += len(yb)
+            acc = float(correct / max(tseen, 1))
+            loss = float(loss_sum / max(seen, 1))
+            speed = seen / max(_t.monotonic() - t0, 1e-9)
+            with self._lock:
+                self._session["completed_epochs"] = epoch_offset + ep + 1
+                self._session["epoch_losses"].append(loss)
+                self._session["epoch_accuracies"].append(acc)
+            _flog(f"[cascade:{stage_name}] epoch {ep + 1}/{stage_epochs} loss={loss:.4f} "
+                  f"acc={acc * 100:.2f}% ({speed:.0f} img/s, {dev})")
+            if acc > best_acc:
+                best_acc = acc
+                net.save(tmp_path)
+            lr *= float(lr_decay)
+            self._emit("epoch_end", data={"epoch": epoch_offset + ep})
+
+        if best_acc >= 0:
+            net = FastConvNet.load(tmp_path, n_classes=2, device=device)
+        return net, best_acc
+
+    def _run_hierarchical_training(self, *, image_size, augment, balance, total_epochs,
+                                   batch_size, train_limit, test_limit, learning_rate,
+                                   lr_decay, save_path, data_root: str | None = None,
+                                   device: str = "cpu") -> None:
+        """Cascade à 2 étages : CNN binaire NORMAL/PNEUMONIA puis CNN VIRUS/BACTERIA.
+
+        Chaque étage est entraîné séparément (même trainer CNN), puis emballé via
+        ``HierarchicalClassifier.save`` (dossier + cascade_meta.json). Utilise
+        toujours le dataset brut (les sous-types viennent des noms de fichiers)."""
+        from pathlib import Path as _Path
+
+        from src.models.hierarchical import HierarchicalClassifier
+        from .mnist_service import clear_model_cache, set_model_cache
+
+        def _flog(line: str) -> None:
+            with self._lock:
+                self._append_log_locked(line)
+            self._emit("log", message=line)
+
+        if data_root:
+            _flog("[cascade] préparation ignorée : la cascade entraîne sur le dataset brut "
+                  "(sous-types VIRUS/BACTERIA déduits des noms de fichiers).")
+        data = next((REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
+                     if (REPO_ROOT / "data" / n).exists()), None)
+        if data is None or not data.exists():
+            raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
+
+        save_dir = _Path(save_path)
+        if save_dir.suffix:
+            save_dir = save_dir.with_suffix("")
+        epochs_per_stage = max(1, int(total_epochs))
+        epoch_total_all = 2 * epochs_per_stage
+        with self._lock:
+            self._session["total_epochs"] = epoch_total_all
+            self._set_status_locked("running", "Cascade hiérarchique : 2 étages.")
+            self._set_step_locked("initialisation", "completed", "Cascade initialisée.")
+            self._set_step_locked("preparation", "running", "Décodage et entraînement étage 1.")
+            self._set_step_locked("training", "running", "Étage 1 : NORMAL vs PNEUMONIA.")
+        self._emit("state", message="Cascade lancée.")
+
+        stage1_net, acc1 = self._train_fast_stage(
+            data=data, image_size=image_size, label_mode="binary", augment=augment,
+            balance=balance, stage_epochs=epochs_per_stage, batch_size=batch_size,
+            train_limit=train_limit, test_limit=test_limit, learning_rate=learning_rate,
+            lr_decay=lr_decay, device=device, stage_name="stage1", epoch_offset=0,
+            epoch_total_all=epoch_total_all, tmp_path=str(save_dir / "_tmp_stage1"))
+
+        stopped = bool(self._stop_flag and self._stop_flag.is_set())
+        stage2_net = None
+        acc2 = -1.0
+        if not stopped:
+            with self._lock:
+                self._set_step_locked("training", "running", "Étage 2 : VIRUS vs BACTERIA.")
+            stage2_net, acc2 = self._train_fast_stage(
+                data=data, image_size=image_size, label_mode="subtype", augment=augment,
+                balance=balance, stage_epochs=epochs_per_stage, batch_size=batch_size,
+                train_limit=train_limit, test_limit=test_limit, learning_rate=learning_rate,
+                lr_decay=lr_decay, device=device, stage_name="stage2", epoch_offset=epochs_per_stage,
+                epoch_total_all=epoch_total_all, tmp_path=str(save_dir / "_tmp_stage2"))
+            stopped = bool(self._stop_flag and self._stop_flag.is_set())
+
+        with self._lock:
+            packaged = stage2_net is not None
+            if packaged:
+                self._set_step_locked("evaluation", "completed",
+                                      f"Étage 1 acc={acc1 * 100:.1f}% · étage 2 acc={acc2 * 100:.1f}%.")
+                self._set_step_locked("saving", "running", "Assemblage et sauvegarde de la cascade.")
+                try:
+                    clf = HierarchicalClassifier(stage1_net, stage2_net)
+                    clf.save(str(save_dir))
+                    for tmp in ("_tmp_stage1.json", "_tmp_stage2.json"):
+                        (save_dir / tmp).unlink(missing_ok=True)
+                    set_model_cache(clf, str(save_dir), device if device == "gpu" else "numpy")
+                    self._append_log_locked(f"[cascade] sauvegardée -> {save_dir} (cascade_meta.json + 2 étages)")
+                    self._set_step_locked("saving", "completed", "Cascade sauvegardée.")
+                except Exception as exc:
+                    clear_model_cache()
+                    self._append_log_locked(f"[cascade] échec sauvegarde: {exc}")
+                    self._set_step_locked("saving", "error", "Échec de la sauvegarde de la cascade.")
+            self._set_step_locked(
+                "training",
+                "completed" if packaged else "stopped",
+                "Cascade terminée." if packaged else "Cascade arrêtée avant l'étage 2.")
+            if not stopped:
+                self._session["progress_pct"] = 100
+                self._complete_open_steps_locked()
+            self._record_result_from_session_locked(status="stopped" if stopped else "completed")
+            self._set_status_locked(
+                "stopped" if stopped else "completed",
+                "Cascade arrêtée" if stopped else "Cascade entraînée")
+        self._emit("stopped" if stopped else "completed", message=self._message)
+        return
+
+    def _run_som_training(self, *, image_size, augment, balance, label_mode, total_epochs,
+                          train_limit, test_limit, save_path, width, height,
+                          pca_components, learning_rate, data_root: str | None = None) -> None:
+        """Carte auto-organisatrice (Kohonen) — apprentissage NON supervisé.
+
+        Décode les images → PCA → entraînement compétitif. La seule métrique de
+        progression est l'erreur de quantification (qe), streamée comme "perte".
+        Un étiquetage majoritaire post-entraînement donne une accuracy indicative.
+        Produit U-matrix + hit-map en images. Sauvegarde SOM (+ PCA à côté)."""
+        import base64 as _b64
+        import io as _io
+        from pathlib import Path as _Path
+
+        import numpy as _np
+        from PIL import Image as _Image
+
+        from scripts.train_fast import _iter_split_batches, _streaming_split
+        from src.dataset.pca import PCA
+        from src.models.som import SelfOrganizingMap
+
+        def _flog(line: str) -> None:
+            with self._lock:
+                self._append_log_locked(line)
+            self._emit("log", message=line)
+
+        if label_mode != "binary":
+            _flog(f"[som] étiquetage binaire NORMAL vs PNEUMONIA (mode '{label_mode}' ignoré).")
+            label_mode = "binary"
+        if learning_rate < 0.05:
+            _flog(f"[som] learning_rate={learning_rate} trop bas pour une SOM — utilisé 0.3.")
+            learning_rate = 0.3
+
+        SOM_SAMPLE_CAP = 3000  # borne la boucle pure-Python de la carte
+        _flog(f"[som] carte {width}x{height}, PCA={pca_components}, image_size={image_size}")
+        with self._lock:
+            self._set_status_locked("running", "Décodage + PCA…")
+            self._set_step_locked("initialisation", "completed", "SOM initialisée.")
+            self._set_step_locked("preparation", "running", "Décodage des images et PCA.")
+        self._emit("state", message="SOM : décodage.")
+
+        bal = None if balance == "none" else balance
+        data = (REPO_ROOT / data_root) if data_root else next(
+            (REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
+             if (REPO_ROOT / "data" / n).exists()), None)
+        if data is None or not data.exists():
+            raise FileNotFoundError("Dataset pneumonia absent — voir docs/INSTALL.md")
+
+        def _collect(split: str, lim, aug):
+            ds, idx = _streaming_split(
+                data / split, image_size, label_mode, lim, aug,
+                bal if split == "train" else None, 42)
+            xs: list = []
+            ys: list[int] = []
+            for Xb, yb, done, total in _iter_split_batches(ds, idx, 64, split):
+                for xi, yi in zip(Xb, yb):
+                    xs.append(_np.asarray(xi).reshape(-1).tolist())
+                    ys.append(int(yi))
+                with self._lock:
+                    self._set_step_progress_locked(
+                        "preparation", min(55, int(done / max(total, 1) * 55)),
+                        f"Décodage {split} {done}/{total}.")
+            return xs, ys
+
+        trX, trY = _collect("train", train_limit, augment)
+        if len(trX) > SOM_SAMPLE_CAP:
+            _flog(f"[som] échantillon train plafonné à {SOM_SAMPLE_CAP} (sur {len(trX)}).")
+            trX, trY = trX[:SOM_SAMPLE_CAP], trY[:SOM_SAMPLE_CAP]
+        teX, teY = _collect("test", test_limit, False)
+        if not trX:
+            raise RuntimeError("Aucune image décodée pour la SOM.")
+        _flog(f"[som] train={len(trX)} test={len(teX)} — PCA fit…")
+
+        n_comp = max(2, min(int(pca_components), len(trX) - 1, image_size * image_size))
+        pca = PCA(n_components=n_comp)
+        tr_low = pca.fit_transform(trX)
+        te_low = pca.transform(teX) if teX else []
+        with self._lock:
+            self._set_step_progress_locked("preparation", 100, f"PCA {n_comp} composantes prête.")
+            self._set_step_locked("preparation", "completed", "Décodage + PCA terminés.")
+            self._set_step_locked("training", "running", "Apprentissage compétitif (SOM).")
+            self._session["total_epochs"] = total_epochs
+
+        som = SelfOrganizingMap(width=width, height=height, input_size=n_comp,
+                                learning_rate=learning_rate, seed=42)
+
+        def _on_epoch(epoch: int, qe: float) -> None:
+            pct = int((epoch + 1) / max(total_epochs, 1) * 100)
+            with self._lock:
+                self._session["current_epoch"] = epoch + 1
+                self._session["completed_epochs"] = epoch + 1
+                self._session["current_loss"] = float(qe)
+                self._session["epoch_losses"].append(float(qe))
+                self._session["progress_pct"] = pct
+                self._set_step_progress_locked(
+                    "training", pct,
+                    f"Époque {epoch + 1}/{total_epochs} : erreur de quantification={qe:.4f}.")
+            _flog(f"[som] epoch {epoch + 1}/{total_epochs} quantization_error={qe:.4f}")
+            self._emit("epoch_end", data={"epoch": epoch})
+
+        def _should_stop() -> bool:
+            return bool(self._stop_flag and self._stop_flag.is_set())
+
+        som.train(tr_low, epochs=total_epochs, on_epoch_end=_on_epoch, should_stop=_should_stop)
+
+        acc = None
+        try:
+            som.fit_labels(tr_low, trY)
+            if te_low:
+                report = som.evaluate(te_low, teY, class_names=["NORMAL", "PNEUMONIA"])
+                acc = float(report.get("accuracy")) if isinstance(report, dict) and report.get("accuracy") is not None else None
+                if acc is not None:
+                    with self._lock:
+                        self._session["epoch_accuracies"].append(acc)
+                    _flog(f"[som] exactitude (vote majoritaire) sur test = {acc * 100:.2f}%")
+        except Exception as exc:
+            _flog(f"[som] étiquetage/évaluation ignoré : {exc}")
+
+        try:
+            def _grid_png(grid, label: str) -> dict:
+                arr = _np.asarray(grid, dtype="float64")
+                mn, mx = float(arr.min()), float(arr.max())
+                norm = (((arr - mn) / (mx - mn)) * 255).astype("uint8") if mx > mn else _np.zeros_like(arr, dtype="uint8")
+                buf = _io.BytesIO()
+                _Image.fromarray(norm, "L").resize((width * 16, height * 16), _Image.NEAREST).save(buf, format="PNG")
+                return {"image": "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode(), "label": label}
+
+            with self._lock:
+                self._session["sample_images"] = [
+                    _grid_png(som.u_matrix(), "U-matrix"),
+                    _grid_png(som.hit_map(tr_low), "hit-map"),
+                ]
+        except Exception as exc:
+            _flog(f"[som] rendu U-matrix/hit-map ignoré : {exc}")
+
+        stopped = _should_stop()
+        with self._lock:
+            if stopped:
+                self._set_step_locked("training", "stopped", "SOM arrêtée.")
+            else:
+                self._set_step_locked("training", "completed", "Carte entraînée.")
+                self._set_step_locked("evaluation", "completed",
+                                      "Erreur de quantification + vote majoritaire calculés.")
+            if save_path:
+                self._set_step_locked("saving", "running", "Sauvegarde de la SOM.")
+                som_path = som.save(save_path)
+                try:
+                    pca.save(str(_Path(save_path).with_suffix("")) + "_pca.json")
+                except Exception:
+                    pass
+                self._append_log_locked(f"[som] sauvegardée -> {som_path} (+ PCA _pca.json)")
+                self._set_step_locked("saving", "completed", "SOM sauvegardée.")
+            if not stopped:
+                self._session["progress_pct"] = 100
+                self._complete_open_steps_locked()
+            self._record_result_from_session_locked(status="stopped" if stopped else "completed")
+            self._set_status_locked(
+                "stopped" if stopped else "completed",
+                "SOM arrêtée" if stopped else "SOM entraînée")
         self._emit("stopped" if stopped else "completed", message=self._message)
         return
 
@@ -1088,7 +1593,10 @@ class TrainingManager:
                     f"(id={prepared_dataset.get('id')}, image_size={pneumonia_image_size}, "
                     f"balance={pneumonia_balance}, dataset={prepared_dataset_root})"
                 )
-            if dataset_choice == "pneumonia" and backend != "gpu":
+            # La validation porte sur l'architecture du CNN numpy (les couches
+            # conv/pool peuvent s'effondrer à petite taille). MLP/Baseline/SOM
+            # n'utilisent pas cette pile → pas de contrainte de taille minimale.
+            if dataset_choice == "pneumonia" and backend != "gpu" and algorithm == "custom_cnn":
                 train_cnn.validate_pneumonia_image_size(pneumonia_image_size)
 
             resuming = False
@@ -1154,6 +1662,29 @@ class TrainingManager:
             s_algorithm = self._session.get("algorithm", "custom_cnn")
             s_mlp_hidden_size = self._session.get("mlp_hidden_size", 32)
             total_epochs = self._session["total_epochs"]
+
+            # Garde-fou anti-blocage : décoder N images à image_size² pixels peut
+            # saturer la RAM (ex. ~38k images à 512px ≈ 10 Gpx → ~1 h de thrashing).
+            # On plafonne le nombre d'images d'entraînement quand le budget de
+            # décodage est dépassé, avec un log explicite.
+            if dataset_choice == "pneumonia":
+                px_budget = 500_000_000  # ~3× un run plein à 64px
+                px_per_image = max(1, pneumonia_image_size * pneumonia_image_size)
+                effective_train = (
+                    PNEUMONIA_TRAIN_SAMPLES if s_train_limit is None
+                    else min(int(s_train_limit), PNEUMONIA_TRAIN_SAMPLES)
+                )
+                est_px = px_per_image * effective_train
+                if est_px > px_budget:
+                    capped = max(1, px_budget // px_per_image)
+                    self._append_log_locked(
+                        f"[guard] {pneumonia_image_size}px × {effective_train} images "
+                        f"≈ {est_px / 1e9:.1f} Gpx dépasse le budget de décodage ; "
+                        f"train_limit plafonné à {capped}. Baisse l'image_size ou fixe "
+                        f"un train_limit plus petit pour éviter ce plafond."
+                    )
+                    s_train_limit = capped
+                    self._session["train_limit"] = capped
 
             self._session["is_paused"] = False
             self._set_step_locked("initialisation", "completed", "Paramètres validés.")
@@ -1385,6 +1916,47 @@ class TrainingManager:
             return False
 
         try:
+            if dataset_choice == "pneumonia" and s_algorithm in {"mlp", "baseline"}:
+                # Modèles de comparaison : chemin dédié (les wrappers n'implémentent
+                # pas le contrat network.train de la boucle générique).
+                self._run_simple_pneumonia_training(
+                    algorithm=s_algorithm, mlp_hidden_size=s_mlp_hidden_size,
+                    image_size=pneumonia_image_size, augment=pneumonia_augment,
+                    balance=pneumonia_balance, label_mode=pneumonia_label_mode,
+                    total_epochs=total_epochs, batch_size=s_batch_size,
+                    train_limit=s_train_limit, test_limit=s_test_limit,
+                    learning_rate=s_lr, lr_decay=s_lr_decay, save_path=s_save_path,
+                    data_root=prepared_dataset_root,
+                )
+                return
+
+            if dataset_choice == "pneumonia" and s_algorithm == "hierarchical":
+                # Cascade 2 étages (CNN binaire puis CNN sous-type). Dataset brut.
+                self._run_hierarchical_training(
+                    image_size=pneumonia_image_size, augment=pneumonia_augment,
+                    balance=pneumonia_balance, total_epochs=total_epochs,
+                    batch_size=s_batch_size, train_limit=s_train_limit, test_limit=s_test_limit,
+                    learning_rate=s_lr, lr_decay=s_lr_decay, save_path=s_save_path,
+                    data_root=prepared_dataset_root,
+                    device="gpu" if s_backend == "gpu" else "cpu",
+                )
+                return
+
+            if dataset_choice == "pneumonia" and s_algorithm == "som":
+                # Carte auto-organisatrice (non supervisée) : décodage + PCA + Kohonen.
+                self._run_som_training(
+                    image_size=pneumonia_image_size, augment=pneumonia_augment,
+                    balance=pneumonia_balance, label_mode=pneumonia_label_mode,
+                    total_epochs=total_epochs, train_limit=s_train_limit, test_limit=s_test_limit,
+                    save_path=s_save_path,
+                    width=int(payload.get("som_width", 10)),
+                    height=int(payload.get("som_height", 10)),
+                    pca_components=int(payload.get("som_pca_components", 50)),
+                    learning_rate=s_lr,
+                    data_root=prepared_dataset_root,
+                )
+                return
+
             if dataset_choice == "pneumonia" and s_backend in {"gpu", "numpy"}:
                 # Chemin batché streaming. GPU utilise CuPy/CUDA ; NumPy utilise CPU,
                 # mais les deux évitent de précharger toutes les images en RAM.

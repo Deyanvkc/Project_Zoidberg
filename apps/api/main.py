@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from .schemas import (
     CheckpointsResponse,
@@ -69,6 +71,13 @@ app.add_middleware(
 )
 
 manager = TrainingManager()
+
+# Serve the notebook-generated figures (EDA, courbes, matrices de confusion,
+# comparaisons…) read-only so the dashboard's Analyses page can show the same
+# graphs as the notebooks without swapping tools. Mount only if present.
+_FIGURES_DIR = Path(__file__).resolve().parents[2] / "notebooks" / "outputs"
+if _FIGURES_DIR.is_dir():
+    app.mount("/figures", StaticFiles(directory=str(_FIGURES_DIR)), name="figures")
 
 
 @app.get("/api/health")

@@ -35,6 +35,15 @@ class TrainStartRequest(BaseModel):
     # Tâche de classification cible
     pneumonia_label_mode: Literal["binary", "subtype", "trinary"] = "binary"
     prepared_dataset_id: str | None = None
+    # Modèle à entraîner. custom_cnn = CNN par défaut ; mlp/baseline = modèles de
+    # comparaison ; hierarchical = cascade 2 étages ; som = carte auto-organisatrice.
+    # (Sans ces champs déclarés, Pydantic les supprimait silencieusement du body.)
+    algorithm: Literal["custom_cnn", "mlp", "baseline", "hierarchical", "som"] = "custom_cnn"
+    mlp_hidden_size: int = Field(default=32, ge=1, le=4096)
+    # Paramètres SOM (utilisés seulement quand algorithm == "som")
+    som_width: int = Field(default=10, ge=2, le=64)
+    som_height: int = Field(default=10, ge=2, le=64)
+    som_pca_components: int = Field(default=50, ge=2, le=256)
 
 
 class TrainingPresetRequest(BaseModel):

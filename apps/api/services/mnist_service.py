@@ -163,6 +163,152 @@ def list_checkpoints() -> list[str]:
     return sorted(checkpoints)
 
 
+def _detect_saved_kind(model_base_path: str):
+    """Détecte le type de checkpoint : cascade (dossier) / som / baseline / mlp / cnn.
+
+    Renvoie ``(kind, path)`` où path est le dossier (cascade) ou le .json sinon.
+    Garde anti-traversal comme normalize_model_path."""
+    import json as _json
+
+    candidate = Path(str(model_base_path).strip())
+    if not candidate.is_absolute():
+        candidate = REPO_ROOT / candidate
+    base_dir = candidate.with_suffix("").resolve()
+    if base_dir != REPO_ROOT and REPO_ROOT not in base_dir.parents:
+        raise ValueError("Model path must stay inside the repository.")
+    if (base_dir / "cascade_meta.json").exists():
+        return "cascade", base_dir
+    json_path = candidate.with_suffix(".json").resolve()
+    if json_path.exists():
+        try:
+            mt = _json.loads(json_path.read_text(encoding="utf-8")).get("model_type")
+        except Exception:
+            mt = None
+        if mt in ("som", "baseline", "mlp"):
+            return str(mt), json_path
+    return "cnn", json_path
+
+
+def _build_eval_response(model_base_path, backend, dataset, y_true, y_pred, class_names, y_proba=None):
+    """Construit la réponse d'évaluation (accuracy, per_class, métriques riches)
+    à partir de prédictions déjà calculées — partagé par tous les types de modèles."""
+    n = len(class_names)
+    correct = sum(1 for t, p in zip(y_true, y_pred) if int(t) == int(p))
+    accuracy = correct / max(len(y_true), 1)
+    class_correct = [0] * n
+    class_total = [0] * n
+    for t, p in zip(y_true, y_pred):
+        ti = int(t)
+        if 0 <= ti < n:
+            class_total[ti] += 1
+            if ti == int(p):
+                class_correct[ti] += 1
+    per_class = [
+        {
+            "digit": i, "class_id": i, "class_name": class_names[i],
+            "correct": class_correct[i], "total": class_total[i],
+            "accuracy": (class_correct[i] / class_total[i]) if class_total[i] else 0.0,
+        }
+        for i in range(n) if class_total[i]
+    ]
+    try:
+        from src.metrics import classification_report
+        report = classification_report(
+            list(int(t) for t in y_true), list(int(p) for p in y_pred),
+            y_proba=y_proba, n_classes=n, class_names=class_names)
+        rich = {
+            "confusion_matrix": report["confusion_matrix"],
+            "macro_avg": report["macro_avg"], "weighted_avg": report["weighted_avg"],
+            "roc_auc": report["roc_auc"], "average_precision": report["average_precision"],
+            "per_class_metrics": report["per_class"],
+        }
+    except Exception as exc:  # pragma: no cover
+        rich = {"error_extended_metrics": str(exc)}
+    return {
+        "model_path": str(model_base_path), "backend": backend, "dataset": dataset,
+        "samples": len(y_true), "accuracy": accuracy, "per_class": per_class, **rich,
+    }
+
+
+def _evaluate_special_model(kind, path, dataset, test_limit, pneumonia_image_size):
+    """Évalue les modèles non-CNN (cascade / som / baseline / mlp) sur le test pneumonia."""
+    if dataset != "pneumonia":
+        raise ValueError(f"Le modèle '{kind}' s'évalue uniquement sur le dataset pneumonia.")
+    limit = None if int(test_limit) == 0 else int(test_limit)
+
+    if kind == "cascade":
+        from src.models.hierarchical import HierarchicalClassifier
+        clf = HierarchicalClassifier.load(str(path))
+        data = next((REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
+                     if (REPO_ROOT / "data" / n).exists()), None)
+        ds = PneumoniaDataset(root=str(data / "test"), image_size=pneumonia_image_size,
+                              output_format="tensor3d", n_classes=3, label_mode="trinary", seed=42)
+        # Décode seulement `limit` images (pas tout le split), échantillonnées
+        # aléatoirement (le split est ordonné par classe : prendre les N premières
+        # ne donnerait que des NORMAL). Puis prédiction batchée si dispo.
+        import random as _random
+        order = list(range(len(ds)))
+        if limit is not None and int(limit) < len(order):
+            order = _random.Random(42).sample(order, int(limit))
+        X = []
+        y: list[int] = []
+        for i in order:
+            xi, yi = ds[i]
+            X.append(xi)
+            y.append(int(yi))
+        Xb = np.asarray(X, dtype="float32")
+        # Recompose la distribution 3 classes comme HierarchicalClassifier.predict_proba,
+        # mais via les forwards batchés des deux étages.
+        def _stage_proba(stage, batch):
+            if hasattr(stage, "predict_proba"):
+                return np.asarray(stage.predict_proba(batch))
+            return np.asarray([np.asarray(stage.predict(s)).reshape(-1) for s in batch])
+        p1 = _stage_proba(clf.stage1, Xb)
+        p2 = _stage_proba(clf.stage2, Xb)
+        p_pneu = p1[:, 1]
+        proba3 = np.stack([p1[:, 0], p_pneu * p2[:, 0], p_pneu * p2[:, 1]], axis=1)
+        y_pred = proba3.argmax(axis=1).tolist()
+        return _build_eval_response(path, "python", dataset, y, y_pred,
+                                    ["NORMAL", "PNEUMONIA-VIRUS", "PNEUMONIA-BACTERIA"])
+
+    if kind == "som":
+        from src.dataset.pca import PCA
+        from src.models.som import SelfOrganizingMap
+        som = SelfOrganizingMap.load(str(path))
+        pca = PCA.load(str(Path(path).with_suffix("")) + "_pca.json")
+        img = int(round(len(pca.mean) ** 0.5))  # PCA fut fitté sur image_size² pixels
+        test_dataset, test_labels = load_pneumonia_test_subset(limit, img)
+        flat = [np.asarray(x).reshape(-1).tolist() for x in test_dataset]
+        low = pca.transform(flat)
+        y_pred = [som.predict(x) for x in low]
+        return _build_eval_response(path, "numpy", dataset, test_labels, y_pred,
+                                    ["NORMAL", "PNEUMONIA"])
+
+    # baseline / mlp : reconstruire le wrapper depuis le JSON taggé
+    import json as _json
+
+    from .legacy_models import BaselineWrapper, MLPWrapper
+    payload = _json.loads(Path(path).read_text(encoding="utf-8"))
+    input_size = int(payload["input_size"])
+    img = int(round(input_size ** 0.5))
+    if kind == "baseline":
+        net = BaselineWrapper(input_size=input_size)
+        net.model.w = [float(v) for v in payload["w"]]
+        net.model.b = float(payload["b"])
+    else:
+        net = MLPWrapper(input_size=input_size, mlp_hidden_size=int(payload["hidden"]),
+                         hidden_activation=payload.get("hidden_activation", "sigmoid"))
+        net.model.W1 = [[float(v) for v in row] for row in payload["W1"]]
+        net.model.B1 = [float(v) for v in payload["B1"]]
+        net.model.W2 = [float(v) for v in payload["W2"]]
+        net.model.B2 = float(payload["B2"])
+    test_dataset, test_labels = load_pneumonia_test_subset(limit, img)
+    y_proba = [float(net.predict(x)[0][1]) for x in test_dataset]
+    y_pred = [1 if p >= 0.5 else 0 for p in y_proba]
+    return _build_eval_response(path, "numpy", dataset, test_labels, y_pred,
+                                ["NORMAL", "PNEUMONIA"], y_proba=y_proba)
+
+
 def evaluate_saved_model(
     model_base_path: str,
     backend_choice: str,
@@ -171,6 +317,10 @@ def evaluate_saved_model(
     pneumonia_image_size: int,
     force_reload: bool,
 ):
+    kind, path = _detect_saved_kind(model_base_path)
+    if kind != "cnn":
+        return _evaluate_special_model(kind, path, dataset, test_limit, pneumonia_image_size)
+
     network, backend_used = load_or_reuse_model(
         model_base_path,
         backend_choice,

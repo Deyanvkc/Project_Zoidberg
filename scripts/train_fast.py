@@ -39,14 +39,20 @@ ProgressCallback = Callable[[str, int, int], None]
 LogCallback = Callable[[str], None]
 
 
-def _build_streaming_dataset(root, image_size, n_classes, augment, balance, seed):
-    label_mode = "trinary" if n_classes == 3 else "binary"
+def _build_streaming_dataset(root, image_size, label_mode, augment, balance, seed):
+    # label_mode pilote n_classes ET le subset : "subtype" = VIRUS vs BACTERIA
+    # sur les images de pneumonie uniquement ; "trinary" = 3 classes ; sinon binaire.
+    # (Auparavant ce 3e paramètre s'appelait n_classes et recevait une chaîne,
+    # ce qui forçait silencieusement le binaire et ignorait subset=pneumonia_only.)
+    n_classes = 3 if label_mode == "trinary" else 2
+    subset = "pneumonia_only" if label_mode == "subtype" else "all"
     return PneumoniaDataset(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
         n_classes=n_classes,
         label_mode=label_mode,
+        subset=subset,
         augmentations=(["rotation", "contrast"] if augment else []),
         balance_strategy=balance,
         seed=seed,
