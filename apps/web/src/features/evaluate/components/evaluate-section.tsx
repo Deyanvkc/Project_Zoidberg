@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/sha
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Select } from "@/shared/ui/select";
+import { StatCard } from "@/shared/ui/stat-card";
 import type { EvaluateResponse } from "@/shared/lib/types";
 
 import { evaluateModel } from "@/features/evaluate/lib/evaluate-api";
@@ -119,13 +120,22 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
 
                 {result ? (
                     <div className="space-y-4 rounded-md border border-border p-4">
-                        <div className="grid gap-2 text-sm sm:grid-cols-2">
-                            <p><strong>Modèle :</strong> {result.model_path}</p>
-                            <p><strong>Moteur de calcul :</strong> {result.backend}</p>
-                            <p><strong>Jeu de données :</strong> {result.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}</p>
-                            <p><strong>Échantillons :</strong> {result.samples}</p>
-                            <p><strong>Exactitude :</strong> {(result.accuracy * 100).toFixed(2)}%</p>
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <StatCard
+                                label="Exactitude"
+                                value={`${(result.accuracy * 100).toFixed(2)}%`}
+                                icon={<BarChart3 className="h-4 w-4" />}
+                            />
+                            <StatCard label="Échantillons testés" value={result.samples} />
+                            <StatCard
+                                label="Moteur de calcul"
+                                value={result.backend}
+                                hint={result.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}
+                            />
                         </div>
+                        <p className="break-all font-mono text-xs text-muted-foreground">
+                            Modèle : {result.model_path}
+                        </p>
                         <div className="overflow-auto rounded-md border border-border">
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted/60 text-muted-foreground">

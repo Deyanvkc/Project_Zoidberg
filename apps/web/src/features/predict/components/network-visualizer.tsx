@@ -170,9 +170,11 @@ interface NetworkVisualizerProps {
     backend: "auto" | "python" | "numba";
     /** When this increments a new forward-pass animation fires */
     animateTick: number;
+    /** Card title — defaults to a model-agnostic label. */
+    title?: string;
 }
 
-export function NetworkVisualizer({ modelPath, backend, animateTick }: NetworkVisualizerProps) {
+export function NetworkVisualizer({ modelPath, backend, animateTick, title }: NetworkVisualizerProps) {
     const [networkInfo, setNetworkInfo] = useState<NetworkInfo | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -236,11 +238,11 @@ export function NetworkVisualizer({ modelPath, backend, animateTick }: NetworkVi
             <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-sm">
                     <Network className="h-4 w-4" />
-                    Architecture CNN
+                    {title ?? "Architecture du réseau"}
                 </CardTitle>
                 <CardDescription className="text-xs">
-                    Filtres visualisés en cartes de chaleur : bleu = poids faible, orange = poids fort.
-                    Lance une prédiction pour animer le passage avant.
+                    Visualisation couche par couche du modèle actif. Pour un CNN, les filtres de
+                    convolution sont affichés en cartes de chaleur : bleu = poids faible, orange = poids fort.
                 </CardDescription>
             </CardHeader>
             <CardContent>

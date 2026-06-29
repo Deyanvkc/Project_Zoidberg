@@ -4,6 +4,7 @@ import { BarChart3, RefreshCw, Trash2 } from "lucide-react";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
+import { StatCard } from "@/shared/ui/stat-card";
 import { deleteTrainingResult, getTrainingResults, type TrainingResult } from "@/features/train/lib/train-api";
 
 export function ResultsPage() {
@@ -69,10 +70,10 @@ export function ResultsPage() {
                 </CardContent>
             </Card>
 
-            <div className="grid gap-6 xl:grid-cols-3">
-                <MetricCard title="Runs sauvegardes" value={String(results.length)} hint="Source : data/training_registry/results.json" />
-                <MetricCard title="Meilleure accuracy" value={formatPercent(best?.best_accuracy)} hint={best ? `${best.algorithm} - ${best.backend ?? "-"}` : "Aucun run complet"} />
-                <MetricCard title="Dernier run" value={results[0]?.algorithm ?? "-"} hint={results[0]?.created_at ? formatDate(results[0].created_at) : "Aucun entrainement"} />
+            <div className="grid gap-4 sm:grid-cols-3">
+                <StatCard label="Runs sauvegardés" value={results.length} hint="Source : data/training_registry/results.json" />
+                <StatCard label="Meilleure accuracy" value={formatPercent(best?.best_accuracy)} hint={best ? `${best.algorithm} · ${best.backend ?? "-"}` : "Aucun run complet"} />
+                <StatCard label="Dernier run" value={results[0]?.algorithm ?? "-"} hint={results[0]?.created_at ? formatDate(results[0].created_at) : "Aucun entraînement"} />
             </div>
 
             <Card>
@@ -130,20 +131,6 @@ export function ResultsPage() {
                 </CardContent>
             </Card>
         </section>
-    );
-}
-
-function MetricCard({ title, value, hint }: { title: string; value: string; hint: string }) {
-    return (
-        <Card>
-            <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-            </CardHeader>
-            <CardContent>
-                <p className="text-2xl font-semibold">{value}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-            </CardContent>
-        </Card>
     );
 }
 

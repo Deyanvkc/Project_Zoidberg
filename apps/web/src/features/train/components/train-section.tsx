@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, CheckCircle2, Circle, HelpCircle, Loader2, Pause, Pencil, Play, Save, SquareTerminal, Trash2, XCircle } from "lucide-react";
+import { Activity, CheckCircle2, ChevronDown, Circle, HelpCircle, Loader2, Pause, Pencil, Play, RefreshCw, Save, SquareTerminal, Trash2, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/shared/ui/button";
@@ -9,6 +9,7 @@ import { Label } from "@/shared/ui/label";
 import { Progress } from "@/shared/ui/progress";
 import { Select } from "@/shared/ui/select";
 import { Badge } from "@/shared/ui/badge";
+import { StatusPill } from "@/shared/ui/status-pill";
 import type { ProgressStep, TrainEvent, TrainState } from "@/shared/lib/types";
 
 import {
@@ -27,9 +28,9 @@ import {
 } from "@/features/train/lib/train-api";
 import { useTrainingEvents } from "@/features/train/hooks/use-training-events";
 import { TrainingCurvesChart } from "@/features/train/components/training-curves-chart";
-import { getModelBlueprint, getPreparedDatasets } from "@/features/data/lib/data-api";
+import { getPreparedDatasets } from "@/features/data/lib/data-api";
 import { fetchCheckpoints } from "@/features/checkpoints/lib/checkpoints-api";
-import type { ModelBlueprint, PreparedDataset } from "@/shared/lib/types";
+import type { PreparedDataset } from "@/shared/lib/types";
 
 const emptyState: TrainState = {
     status: "idle",
@@ -69,6 +70,9 @@ const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     dataset: "pneumonia",
     algorithm: "custom_cnn",
     mlp_hidden_size: 32,
+    som_width: 10,
+    som_height: 10,
+    som_pca_components: 50,
     epochs: 2,
     learning_rate: 0.001,
     lr_decay: 1,
@@ -101,7 +105,6 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     const [error, setError] = useState<string | null>(null);
     const [form, setFormRaw] = useState(loadForm);
     const [preparedDatasets, setPreparedDatasets] = useState<PreparedDataset[]>([]);
-    const [blueprint, setBlueprint] = useState<ModelBlueprint | null>(null);
     const [checkpointItems, setCheckpointItems] = useState<string[]>([]);
     const [presets, setPresets] = useState<TrainingPreset[]>([]);
     const [presetName, setPresetName] = useState("Preset pneumonia");
@@ -142,17 +145,25 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
         void loadState();
     }, [loadState]);
 
-    useEffect(() => {
-        getPreparedDatasets()
-            .then((response) => {
-                setPreparedDatasets(response.items);
-                const selected = localStorage.getItem(SELECTED_PREP_KEY);
-                if (selected && response.items.some((item) => item.id === selected)) {
-                    setForm((prev) => ({ ...prev, prepared_dataset_id: selected }));
-                }
-            })
-            .catch(() => setPreparedDatasets([]));
+    // Only datasets whose images were generated ("Générer les images" on the
+    // Données page) appear here — config-only presets do not. Refreshable so a
+    // dataset generated after this view mounted can be picked up without reload.
+    const refreshPrepared = useCallback(async () => {
+        try {
+            const response = await getPreparedDatasets();
+            setPreparedDatasets(response.items);
+            const selected = localStorage.getItem(SELECTED_PREP_KEY);
+            if (selected && response.items.some((item) => item.id === selected)) {
+                setForm((prev) => ({ ...prev, prepared_dataset_id: selected }));
+            }
+        } catch {
+            setPreparedDatasets([]);
+        }
     }, [setForm]);
+
+    useEffect(() => {
+        void refreshPrepared();
+    }, [refreshPrepared]);
 
     useEffect(() => {
         fetchCheckpoints()
@@ -165,14 +176,6 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             .then((response) => setResults(response.items))
             .catch(() => setResults([]));
     }, []);
-
-    useEffect(() => {
-        const preparedSize = Number(selectedPrepared?.resize?.target_size ?? form.pneumonia_image_size);
-        const preparedLabelMode = selectedPrepared?.label_mode ?? form.pneumonia_label_mode;
-        getModelBlueprint("cnn", preparedSize, preparedLabelMode)
-            .then(setBlueprint)
-            .catch(() => setBlueprint(null));
-    }, [form.backend, form.pneumonia_image_size, form.pneumonia_label_mode, selectedPrepared]);
 
     useTrainingEvents({
         onEvent: useCallback((event: TrainEvent) => {
@@ -214,7 +217,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                     onModelPathChange(finalModelPath);
                 }
             }
-            
+
             const response = await startTraining({
                 ...form,
                 save_base_path: finalModelPath,
@@ -297,330 +300,449 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
         setResults((items) => items.filter((item) => item.id !== id));
     };
 
-    return (
-        <Card>
-            <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                    <Activity className="h-4 w-4" />
-                    Entraînement
-                </CardTitle>
-                <CardDescription>
-                    Configure le jeu de données et les hyperparamètres, puis suis la progression en direct.
-                </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <Field label="Modèle (Algorithme)" hint="Le Custom CNN est le réseau par défaut (performant). Le MLP (Perceptron Multicouche) et la Baseline (Régression logistique) sont des modèles de base inclus pour la comparaison.">
-                        <Select
-                            value={form.algorithm}
-                            disabled={form.resume_from_disk}
-                            options={[
-                                { value: "custom_cnn", label: "CNN (Réseau Convolutif)" },
-                                { value: "mlp", label: "MLP (Perceptron Multicouche)" },
-                                { value: "baseline", label: "Baseline (Régression)" },
-                            ]}
-                            onChange={(event) => setForm((prev) => ({ ...prev, algorithm: event.target.value as "custom_cnn" | "mlp" | "baseline" }))}
-                        />
-                    </Field>
-                    <Field label="Jeu de données" hint="Pneumonie = radiographies thoraciques Kaggle. MNIST = chiffres manuscrits pour validation rapide du CNN. Le jeu de données doit être présent dans data/.">
-                        <Select
-                            value={form.dataset}
-                            options={[
-                                { value: "pneumonia", label: "Radiographies thoraciques" },
-                                { value: "mnist", label: "MNIST (digits)" },
-                            ]}
-                            onChange={(event) => setForm((prev) => ({ ...prev, dataset: event.target.value as "mnist" | "pneumonia" }))}
-                        />
-                    </Field>
-                    <Field label="Moteur de calcul" hint="GPU exige CuPy + CUDA fonctionnels et échoue explicitement sinon. NumPy est le choix CPU sûr. Python est portable mais lent. Numba utilise l'ancien backend CUDA.">
-                        <Select
-                            value={form.backend}
-                            options={[
-                                { value: "numpy", label: "NumPy (CPU, sûr)" },
-                                { value: "gpu", label: "Fast GPU (CuPy/CUDA requis)" },
-                                { value: "python", label: "Python (CPU, lent)" },
-                                { value: "numba", label: "Legacy Numba/CUDA" },
-                            ]}
-                            onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numpy" | "numba" | "gpu" }))}
-                        />
-                    </Field>
-                    <Field label="Époques" hint="Nombre de passages complets sur le jeu d'entraînement. Trop peu : sous-apprentissage. Trop : risque de surapprentissage.">
-                        <Input
-                            type="number"
-                            min={1}
-                            value={form.epochs}
-                            onChange={(event) => setForm((prev) => ({ ...prev, epochs: Number(event.target.value) || 1 }))}
-                        />
-                    </Field>
-                    <Field label="Taux d'apprentissage" hint="Taille du pas de mise à jour. Trop haut : divergence. Trop bas : entraînement lent.">
-                        <Input
-                            type="number"
-                            step="0.0001"
-                            value={form.learning_rate}
-                            onChange={(event) => setForm((prev) => ({ ...prev, learning_rate: Number(event.target.value) || 0.01 }))}
-                        />
-                    </Field>
-                    <Field label="Échantillons d'entraînement (0=tout)" hint="Limite le nombre d'images d'entraînement. Utile pour une démonstration rapide.">
-                        <Input
-                            type="number"
-                            min={0}
-                            value={form.train_limit}
-                            onChange={(event) => setForm((prev) => ({ ...prev, train_limit: Number(event.target.value) || 0 }))}
-                        />
-                    </Field>
-                    <Field label="Échantillons test (0=tout)" hint="Nombre d'images utilisées pour mesurer l'accuracy après chaque époque.">
-                        <Input
-                            type="number"
-                            min={0}
-                            value={form.test_limit}
-                            onChange={(event) => setForm((prev) => ({ ...prev, test_limit: Number(event.target.value) || 0 }))}
-                        />
-                    </Field>
-                    {form.algorithm === "mlp" && (
-                        <Field label="Taille de la couche cachée" hint="Le nombre de neurones dans la couche cachée de votre MLP. Un réseau plus large peut apprendre des relations plus complexes.">
-                            <Input
-                                type="number"
-                                min={1}
-                                max={1024}
-                                disabled={form.resume_from_disk}
-                                value={form.mlp_hidden_size}
-                                onChange={(event) => setForm((prev) => ({ ...prev, mlp_hidden_size: Number(event.target.value) || 32 }))}
-                            />
-                        </Field>
-                    )}
-                    <Field label="Sauvegarde checkpoint tous les X époques" hint="Permet d'enregistrer le modèle à intervalles réguliers (ex: 5 = sauvegarde à la 5e, 10e, 15e époque). Laisse à 0 pour désactiver. Utile pour reprendre l'entraînement si ça plante.">
-                        <Input
-                            type="number"
-                            min={0}
-                            value={form.checkpoint_every}
-                            onChange={(event) => setForm((prev) => ({ ...prev, checkpoint_every: Number(event.target.value) || 0 }))}
-                        />
-                    </Field>
-                    {form.algorithm === "custom_cnn" && (
-                        <>
-                            <Field label="Patience d'arrêt anticipé" hint="Arrête automatiquement si la perte ne s'améliore plus. 0 = désactivé.">
-                                <Input
-                                    type="number"
-                                    min={0}
-                                    value={form.early_stop_patience}
-                                    onChange={(event) => setForm((prev) => ({ ...prev, early_stop_patience: Number(event.target.value) || 0 }))}
-                                />
-                            </Field>
-                            <Field label="Patience de réduction LR" hint="Réduit le taux d'apprentissage si la perte ne s'améliore plus pendant ce nombre d'époques. 0 désactive ce mécanisme. Valeur typique : 3 à 5 époques.">
-                                <Input
-                                    type="number"
-                                    min={0}
-                                    value={form.lr_reduce_patience}
-                                    onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_patience: Number(event.target.value) || 0 }))}
-                                />
-                            </Field>
-                            <Field label="Facteur de réduction LR" hint="Multiplicateur appliqué au taux d'apprentissage quand un plateau est détecté. Par exemple, 0.5 divise le taux d'apprentissage par deux. La valeur doit rester entre 0 et 1.">
-                                <Input
-                                    type="number"
-                                    step="0.05"
-                                    min={0.01}
-                                    max={0.99}
-                                    value={form.lr_reduce_factor}
-                                    onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_factor: Number(event.target.value) || 0.5 }))}
-                                />
-                            </Field>
-                        </>
-                    )}
-                    <Field label="Taille de batch (1 = SGD)" hint="Nombre d'images par mise à jour. Un batch plus grand stabilise le gradient.">
-                        <Input
-                            type="number"
-                            min={1}
-                            value={form.batch_size}
-                            onChange={(event) => setForm((prev) => ({ ...prev, batch_size: Math.max(1, Number(event.target.value) || 1) }))}
-                        />
-                    </Field>
-                </div>
+    const monitorStatus =
+        state.status === "running" ? "running" :
+        state.status === "paused" ? "paused" :
+        state.status === "error" ? "error" :
+        state.status === "completed" ? "ready" : "idle";
 
-                {form.dataset === "pneumonia" && (
-                    <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
-                        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-primary">
-                            Paramètres pneumonia
-                        </h3>
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                            <Field label="Taille d'image (px)" hint="Taille cible des images carrées. 64 est le compromis vitesse/détail historique. Augmenter à 96 ou 128 capture plus de détails au prix d'un coût plus élevé.">
-                                <Input
-                                    type="number"
-                                    min={24}
-                                    step={16}
-                                    value={Number(selectedPrepared?.resize?.target_size ?? form.pneumonia_image_size)}
-                                    disabled={selectedPrepared != null}
-                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_image_size: Number(event.target.value) || 64 }))}
-                                />
-                            </Field>
-                            <Field label="Stratégie d'équilibrage" hint="Le jeu d'entraînement contient environ 74 % de PNEUMONIA. oversample duplique la classe minoritaire, undersample réduit la majoritaire, class_weight pondère la perte.">
+    return (
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,440px)_minmax(0,1fr)]">
+            {/* ── LEFT: Configuration ───────────────────────────────── */}
+            <div className="space-y-4">
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                            <Activity className="h-4 w-4" />
+                            Configuration
+                        </CardTitle>
+                        <CardDescription>
+                            Choisis le modèle, le jeu de données et les hyperparamètres, puis lance l'entraînement.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        {/* Algorithm — promoted to the top so the dashboard reads as multi-model, not CNN-only. */}
+                        <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+                            <Field label="Modèle (Algorithme)" hint="CNN = réseau convolutif (défaut). MLP et Baseline (régression logistique) = modèles de comparaison. Cascade = 2 CNN en série (NORMAL/PNEUMONIA puis VIRUS/BACTERIA). SOM = carte auto-organisatrice non supervisée.">
                                 <Select
-                                    value={selectedPrepared?.balance ?? form.pneumonia_balance}
-                                    disabled={selectedPrepared != null}
+                                    value={form.algorithm}
+                                    disabled={form.resume_from_disk}
                                     options={[
-                                        { value: "none", label: "Aucun (déséquilibré)" },
-                                        { value: "oversample", label: "Oversample minorité" },
-                                        { value: "undersample", label: "Undersample majorité" },
-                                        { value: "class_weight", label: "Poids de classe" },
+                                        { value: "custom_cnn", label: "CNN — Réseau convolutif (défaut)" },
+                                        { value: "mlp", label: "MLP — Perceptron multicouche" },
+                                        { value: "baseline", label: "Baseline — Régression logistique" },
+                                        { value: "hierarchical", label: "Cascade hiérarchique (2 étages)" },
+                                        { value: "som", label: "SOM — Carte auto-organisatrice (non supervisé)" },
                                     ]}
-                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_balance: event.target.value as typeof prev.pneumonia_balance }))}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, algorithm: event.target.value }))}
                                 />
                             </Field>
-                            <Field label="Augmentation" hint="Active le pipeline d'augmentation (rotation, brightness, contrast, blur). Pas de miroir horizontal (asymétrie cardiaque).">
-                                <label className="flex items-center gap-2 px-3 py-2 text-sm">
+                            {form.algorithm === "mlp" && (
+                                <div className="mt-3">
+                                    <Field label="Taille de la couche cachée" hint="Le nombre de neurones dans la couche cachée de votre MLP. Un réseau plus large peut apprendre des relations plus complexes.">
+                                        <Input
+                                            type="number"
+                                            min={1}
+                                            max={1024}
+                                            disabled={form.resume_from_disk}
+                                            value={form.mlp_hidden_size}
+                                            onChange={(event) => setForm((prev) => ({ ...prev, mlp_hidden_size: Number(event.target.value) || 32 }))}
+                                        />
+                                    </Field>
+                                </div>
+                            )}
+                            {form.algorithm === "som" && (
+                                <div className="mt-3 grid gap-4 md:grid-cols-3">
+                                    <Field label="Grille — largeur" hint="Nombre de neurones en largeur de la carte.">
+                                        <Input type="number" min={2} max={64} value={form.som_width}
+                                            onChange={(event) => setForm((prev) => ({ ...prev, som_width: Number(event.target.value) || 10 }))} />
+                                    </Field>
+                                    <Field label="Grille — hauteur" hint="Nombre de neurones en hauteur de la carte.">
+                                        <Input type="number" min={2} max={64} value={form.som_height}
+                                            onChange={(event) => setForm((prev) => ({ ...prev, som_height: Number(event.target.value) || 10 }))} />
+                                    </Field>
+                                    <Field label="Composantes PCA" hint="Réduction de dimension avant la SOM. Plus petit = plus rapide.">
+                                        <Input type="number" min={2} max={256} value={form.som_pca_components}
+                                            onChange={(event) => setForm((prev) => ({ ...prev, som_pca_components: Number(event.target.value) || 50 }))} />
+                                    </Field>
+                                </div>
+                            )}
+                            {form.algorithm === "som" ? (
+                                <p className="mt-3 text-xs text-muted-foreground">
+                                    SOM <strong>non supervisée</strong> : la courbe « perte » affiche l'<strong>erreur de quantification</strong>
+                                    (elle décroît à la convergence) ; l'exactitude vient d'un vote majoritaire post-entraînement.
+                                    U-matrix et hit-map apparaissent dans les échantillons.
+                                </p>
+                            ) : form.algorithm === "hierarchical" ? (
+                                <p className="mt-3 text-xs text-muted-foreground">
+                                    Cascade : entraîne d'abord un CNN <strong>NORMAL vs PNEUMONIA</strong>, puis un CNN
+                                    <strong> VIRUS vs BACTERIA</strong> sur les pneumonies. Les courbes d'époques s'enchaînent
+                                    (étage 1 puis étage 2). Sauvegardée en dossier (cascade_meta.json).
+                                </p>
+                            ) : (
+                                <p className="mt-3 text-xs text-muted-foreground">
+                                    5 modèles entraînables ici : <strong>CNN</strong>, <strong>MLP</strong>, <strong>Baseline</strong>,
+                                    <strong> Cascade hiérarchique</strong> et <strong>SOM</strong>.
+                                </p>
+                            )}
+                        </div>
+
+                        <FieldGroup title="Données">
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <Field label="Jeu de données" hint="Pneumonie = radiographies thoraciques Kaggle. MNIST = chiffres manuscrits pour validation rapide du CNN. Le jeu de données doit être présent dans data/.">
+                                    <Select
+                                        value={form.dataset}
+                                        options={[
+                                            { value: "pneumonia", label: "Radiographies thoraciques" },
+                                            { value: "mnist", label: "MNIST (digits)" },
+                                        ]}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, dataset: event.target.value as "mnist" | "pneumonia" }))}
+                                    />
+                                </Field>
+                                <Field label="Moteur de calcul" hint="GPU exige CuPy + CUDA fonctionnels et échoue explicitement sinon. NumPy est le choix CPU sûr. Python est portable mais lent. Numba utilise l'ancien backend CUDA.">
+                                    <Select
+                                        value={form.backend}
+                                        options={[
+                                            { value: "numpy", label: "NumPy (CPU, sûr)" },
+                                            { value: "gpu", label: "Fast GPU (CuPy/CUDA requis)" },
+                                            { value: "python", label: "Python (CPU, lent)" },
+                                            { value: "numba", label: "Legacy Numba/CUDA" },
+                                        ]}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numpy" | "numba" | "gpu" }))}
+                                    />
+                                </Field>
+                            </div>
+
+                            {form.dataset === "pneumonia" && (
+                                <div className="mt-4 rounded-lg border border-primary/30 bg-primary/5 p-4">
+                                    <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-primary">
+                                        Paramètres pneumonia
+                                    </h3>
+                                    {selectedPrepared ? (
+                                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                                            <span className="min-w-0">
+                                                🔒 Ces paramètres sont fixés par la préparation «&nbsp;{selectedPrepared.name}&nbsp;». Détache-la pour les modifier librement.
+                                            </span>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => {
+                                                    localStorage.removeItem(SELECTED_PREP_KEY);
+                                                    setForm((prev) => ({ ...prev, prepared_dataset_id: null }));
+                                                }}
+                                            >
+                                                Détacher
+                                            </Button>
+                                        </div>
+                                    ) : null}
+                                    <div className="grid gap-4 md:grid-cols-2">
+                                        <Field label="Taille d'image (px)" hint="Taille cible des images carrées. 64 est le compromis vitesse/détail historique. Augmenter à 96 ou 128 capture plus de détails au prix d'un coût plus élevé.">
+                                            <Input
+                                                type="number"
+                                                min={24}
+                                                step={16}
+                                                value={Number(selectedPrepared?.resize?.target_size ?? form.pneumonia_image_size)}
+                                                disabled={selectedPrepared != null}
+                                                onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_image_size: Number(event.target.value) || 64 }))}
+                                            />
+                                        </Field>
+                                        <Field label="Stratégie d'équilibrage" hint="Le jeu d'entraînement contient environ 74 % de PNEUMONIA. oversample duplique la classe minoritaire, undersample réduit la majoritaire, class_weight pondère la perte.">
+                                            <Select
+                                                value={selectedPrepared?.balance ?? form.pneumonia_balance}
+                                                disabled={selectedPrepared != null}
+                                                options={[
+                                                    { value: "none", label: "Aucun (déséquilibré)" },
+                                                    { value: "oversample", label: "Oversample minorité" },
+                                                    { value: "undersample", label: "Undersample majorité" },
+                                                    { value: "class_weight", label: "Poids de classe" },
+                                                ]}
+                                                onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_balance: event.target.value as typeof prev.pneumonia_balance }))}
+                                            />
+                                        </Field>
+                                        <Field label="Augmentation" hint="Active le pipeline d'augmentation (rotation, brightness, contrast, blur). Pas de miroir horizontal (asymétrie cardiaque).">
+                                            <label className="flex items-center gap-2 px-3 py-2 text-sm">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedPrepared ? selectedPrepared.mutations.some((mutation) => mutation.enabled) : form.pneumonia_augment}
+                                                    disabled={selectedPrepared != null}
+                                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_augment: event.target.checked }))}
+                                                />
+                                                Activée
+                                            </label>
+                                        </Field>
+                                        <Field label="Classes / Classification" hint="Le mode 'Bactérie vs Virus' limite l'entraînement à la distinction des sous-types de pneumonie.">
+                                            <Select
+                                                value={selectedPrepared?.label_mode ?? form.pneumonia_label_mode}
+                                                disabled={selectedPrepared != null}
+                                                options={[
+                                                    { value: "binary", label: "NORMAL vs PNEUMONIA" },
+                                                    { value: "subtype", label: "BACTERIA vs VIRUS" },
+                                                    { value: "trinary", label: "NORMAL vs VIRUS vs BACTÉRIE" },
+                                                ]}
+                                                onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_label_mode: event.target.value as any }))}
+                                            />
+                                        </Field>
+                                        <div className="md:col-span-2">
+                                            <Field label="Préparation sauvegardée" hint="Seules les préparations dont les images ont été générées (bouton « Générer les images » de la page Données) apparaissent ici. Les presets de réglages seuls n'y figurent pas. Quand une préparation est choisie, elle fixe taille, classes, équilibrage et mutations.">
+                                                <div className="flex items-center gap-2">
+                                                    <Select
+                                                        className="flex-1"
+                                                        value={form.prepared_dataset_id ?? ""}
+                                                        options={[
+                                                            { value: "", label: "Aucune préparation" },
+                                                            ...preparedDatasets.map((item) => ({ value: item.id, label: item.name })),
+                                                        ]}
+                                                        onChange={(event) => {
+                                                            const value = event.target.value || null;
+                                                            if (value) localStorage.setItem(SELECTED_PREP_KEY, value);
+                                                            else localStorage.removeItem(SELECTED_PREP_KEY);
+                                                            setForm((prev) => ({ ...prev, prepared_dataset_id: value }));
+                                                        }}
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => void refreshPrepared()}
+                                                        aria-label="Rafraîchir la liste des préparations"
+                                                        title="Rafraîchir la liste"
+                                                    >
+                                                        <RefreshCw className="h-4 w-4" />
+                                                    </Button>
+                                                </div>
+                                            </Field>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {selectedPrepared ? <div className="mt-4"><PreparedDatasetSummary item={selectedPrepared} /></div> : null}
+                        </FieldGroup>
+
+                        <FieldGroup title="Hyperparamètres">
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <Field label="Époques" hint="Nombre de passages complets sur le jeu d'entraînement. Trop peu : sous-apprentissage. Trop : risque de surapprentissage.">
+                                    <Input
+                                        type="number"
+                                        min={1}
+                                        value={form.epochs}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, epochs: Number(event.target.value) || 1 }))}
+                                    />
+                                </Field>
+                                <Field label="Taux d'apprentissage" hint="Taille du pas de mise à jour. Trop haut : divergence. Trop bas : entraînement lent.">
+                                    <Input
+                                        type="number"
+                                        step="0.0001"
+                                        value={form.learning_rate}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, learning_rate: Number(event.target.value) || 0.01 }))}
+                                    />
+                                </Field>
+                                <Field label="Taille de batch (1 = SGD)" hint="Nombre d'images par mise à jour. Un batch plus grand stabilise le gradient.">
+                                    <Input
+                                        type="number"
+                                        min={1}
+                                        value={form.batch_size}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, batch_size: Math.max(1, Number(event.target.value) || 1) }))}
+                                    />
+                                </Field>
+                                <Field label="Échantillons d'entraînement (0=tout)" hint="Limite le nombre d'images d'entraînement. Utile pour une démonstration rapide.">
+                                    <Input
+                                        type="number"
+                                        min={0}
+                                        value={form.train_limit}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, train_limit: Number(event.target.value) || 0 }))}
+                                    />
+                                </Field>
+                                <Field label="Échantillons test (0=tout)" hint="Nombre d'images utilisées pour mesurer l'accuracy après chaque époque.">
+                                    <Input
+                                        type="number"
+                                        min={0}
+                                        value={form.test_limit}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, test_limit: Number(event.target.value) || 0 }))}
+                                    />
+                                </Field>
+                            </div>
+                        </FieldGroup>
+
+                        <FieldGroup title="Avancé" defaultOpen={false}>
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <Field label="Sauvegarde checkpoint tous les X époques" hint="Permet d'enregistrer le modèle à intervalles réguliers (ex: 5 = sauvegarde à la 5e, 10e, 15e époque). Laisse à 0 pour désactiver. Utile pour reprendre l'entraînement si ça plante.">
+                                    <Input
+                                        type="number"
+                                        min={0}
+                                        value={form.checkpoint_every}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, checkpoint_every: Number(event.target.value) || 0 }))}
+                                    />
+                                </Field>
+                                {form.algorithm === "custom_cnn" && (
+                                    <>
+                                        <Field label="Patience d'arrêt anticipé" hint="Arrête automatiquement si la perte ne s'améliore plus. 0 = désactivé.">
+                                            <Input
+                                                type="number"
+                                                min={0}
+                                                value={form.early_stop_patience}
+                                                onChange={(event) => setForm((prev) => ({ ...prev, early_stop_patience: Number(event.target.value) || 0 }))}
+                                            />
+                                        </Field>
+                                        <Field label="Patience de réduction LR" hint="Réduit le taux d'apprentissage si la perte ne s'améliore plus pendant ce nombre d'époques. 0 désactive ce mécanisme. Valeur typique : 3 à 5 époques.">
+                                            <Input
+                                                type="number"
+                                                min={0}
+                                                value={form.lr_reduce_patience}
+                                                onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_patience: Number(event.target.value) || 0 }))}
+                                            />
+                                        </Field>
+                                        <Field label="Facteur de réduction LR" hint="Multiplicateur appliqué au taux d'apprentissage quand un plateau est détecté. Par exemple, 0.5 divise le taux d'apprentissage par deux. La valeur doit rester entre 0 et 1.">
+                                            <Input
+                                                type="number"
+                                                step="0.05"
+                                                min={0.01}
+                                                max={0.99}
+                                                value={form.lr_reduce_factor}
+                                                onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_factor: Number(event.target.value) || 0.5 }))}
+                                            />
+                                        </Field>
+                                    </>
+                                )}
+                            </div>
+                            <div className="mt-4 flex flex-col gap-2">
+                                <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
                                     <input
                                         type="checkbox"
-                                        checked={selectedPrepared ? selectedPrepared.mutations.some((mutation) => mutation.enabled) : form.pneumonia_augment}
-                                        disabled={selectedPrepared != null}
-                                        onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_augment: event.target.checked }))}
+                                        checked={form.shuffle}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, shuffle: event.target.checked }))}
                                     />
-                                    Activée
+                                    Mélanger à chaque époque
                                 </label>
-                            </Field>
-                            <Field label="Classes / Classification" hint="Le mode 'Bactérie vs Virus' limite l'entraînement à la distinction des sous-types de pneumonie.">
-                                <Select
-                                    value={selectedPrepared?.label_mode ?? form.pneumonia_label_mode}
-                                    disabled={selectedPrepared != null}
-                                    options={[
-                                        { value: "binary", label: "NORMAL vs PNEUMONIA" },
-                                        { value: "subtype", label: "BACTERIA vs VIRUS" },
-                                        { value: "trinary", label: "NORMAL vs VIRUS vs BACTÉRIE" },
-                                    ]}
-                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_label_mode: event.target.value as any }))}
-                                />
-                            </Field>
-                            <Field label="Préparation sauvegardée" hint="Configuration sauvegardée dans la page Données. Elle peut remplacer taille, classes, équilibrage et mutations.">
-                                <Select
-                                    value={form.prepared_dataset_id ?? ""}
-                                    options={[
-                                        { value: "", label: "Aucune préparation" },
-                                        ...preparedDatasets.map((item) => ({ value: item.id, label: item.name })),
-                                    ]}
-                                    onChange={(event) => {
-                                        const value = event.target.value || null;
-                                        if (value) localStorage.setItem(SELECTED_PREP_KEY, value);
-                                        else localStorage.removeItem(SELECTED_PREP_KEY);
-                                        setForm((prev) => ({ ...prev, prepared_dataset_id: value }));
-                                    }}
-                                />
-                            </Field>
+                                <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.resume_from_disk}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, resume_from_disk: event.target.checked }))}
+                                    />
+                                    Reprendre depuis le checkpoint disque
+                                </label>
+                            </div>
+                        </FieldGroup>
+
+                        <FieldGroup title="Sauvegarde" defaultOpen={false}>
+                            <ModelPathControls
+                                modelPath={modelPath}
+                                modelPathParts={modelPathParts}
+                                checkpoints={checkpointItems}
+                                onModelPathChange={onModelPathChange}
+                            />
+                        </FieldGroup>
+
+                        <TrainingPresetPanel
+                            presets={presets}
+                            presetName={presetName}
+                            onPresetNameChange={setPresetName}
+                            onSave={() => void handleSavePreset()}
+                            onLoad={handleLoadPreset}
+                            onRename={(preset) => void handleRenamePreset(preset)}
+                            onDelete={(id) => void handleDeletePreset(id)}
+                        />
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button onClick={handleStart} size="lg">
+                                <Play className="h-4 w-4" />
+                                {state.status === "paused" ? "Reprendre l'entraînement" : "Lancer l'entraînement"}
+                            </Button>
+                            <Button onClick={handlePause} variant="secondary" disabled={!running}>
+                                <Pause className="h-4 w-4" />
+                                Pause
+                            </Button>
+                            <Button onClick={handleStop} variant="destructive" disabled={!running}>
+                                <SquareTerminal className="h-4 w-4" />
+                                Arrêter et sauvegarder
+                            </Button>
                         </div>
-                    </div>
-                )}
 
-                {selectedPrepared ? <PreparedDatasetSummary item={selectedPrepared} /> : null}
+                        {error ? (
+                            <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">
+                                {error}
+                            </div>
+                        ) : null}
 
-                {blueprint ? <ModelBlueprintCard blueprint={blueprint} /> : null}
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <Save className="h-3.5 w-3.5 shrink-0" />
+                            <span className="min-w-0 break-all">
+                                Checkpoints sauvegardés dans <code>{modelPath}.json</code> et <code>{modelPath}_session.json</code>
+                            </span>
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
 
-                <ModelPathControls
-                    modelPath={modelPath}
-                    modelPathParts={modelPathParts}
-                    checkpoints={checkpointItems}
-                    onModelPathChange={onModelPathChange}
-                />
+            {/* ── RIGHT: Live monitor ───────────────────────────────── */}
+            <div className="space-y-4">
+                <Card>
+                    <CardHeader>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <CardTitle className="flex items-center gap-2">
+                                <SquareTerminal className="h-4 w-4" />
+                                Suivi en direct
+                            </CardTitle>
+                            <StatusPill status={monitorStatus} />
+                        </div>
+                        <CardDescription>{state.message}</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-6">
+                        <div className="space-y-3 rounded-md border border-border p-4">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant={statusBadgeVariant}>{trainingStatusLabel(state.status)}</Badge>
+                                <span className="text-sm text-muted-foreground">{state.message}</span>
+                            </div>
+                            <Progress value={state.progress_pct} />
+                            <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                                <p>Époque : {state.current_epoch}/{state.total_epochs || "-"}</p>
+                                <p>Étape : {state.current_step || 0}</p>
+                                <p>Perte : {state.current_loss?.toFixed(4) ?? "-"}</p>
+                                <p>Vitesse : {state.current_speed != null ? `${state.current_speed.toFixed(1)} img/s` : "-"}</p>
+                            </div>
+                        </div>
 
-                <TrainingPresetPanel
-                    presets={presets}
-                    presetName={presetName}
-                    onPresetNameChange={setPresetName}
-                    onSave={() => void handleSavePreset()}
-                    onLoad={handleLoadPreset}
-                    onRename={(preset) => void handleRenamePreset(preset)}
-                    onDelete={(id) => void handleDeletePreset(id)}
-                />
+                        <StepTimeline steps={state.steps ?? []} />
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button onClick={handleStart} size="lg">
-                        <Play className="h-4 w-4" />
-                        {state.status === "paused" ? "Reprendre l'entraînement" : "Lancer l'entraînement"}
-                    </Button>
-                    <Button onClick={handlePause} variant="secondary" disabled={!running}>
-                        <Pause className="h-4 w-4" />
-                        Pause
-                    </Button>
-                    <Button onClick={handleStop} variant="destructive" disabled={!running}>
-                        <SquareTerminal className="h-4 w-4" />
-                        Arrêter et sauvegarder
-                    </Button>
-                    <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                        <input
-                            type="checkbox"
-                            checked={form.shuffle}
-                            onChange={(event) => setForm((prev) => ({ ...prev, shuffle: event.target.checked }))}
+                        {state.sample_images && state.sample_images.length > 0 ? (
+                            <TrainingSamples samples={state.sample_images} />
+                        ) : null}
+
+                        <TrainingCurvesChart
+                            epochLosses={state.epoch_losses}
+                            epochAccuracies={state.epoch_accuracies}
+                            stepLosses={state.step_losses}
+                            stepAccuracies={state.step_accuracies}
+                            currentStepLosses={state.current_step_losses}
+                            currentStepAccuracies={state.current_step_accuracies}
+                            stepSpeeds={state.step_speeds}
+                            currentStepSpeeds={state.current_step_speeds}
+                            currentSpeed={state.current_speed}
                         />
-                        Mélanger à chaque époque
-                    </label>
-                    <label className="ml-auto inline-flex items-center gap-2 text-sm text-muted-foreground">
-                        <input
-                            type="checkbox"
-                            checked={form.resume_from_disk}
-                            onChange={(event) => setForm((prev) => ({ ...prev, resume_from_disk: event.target.checked }))}
-                        />
-                        Reprendre depuis le checkpoint disque
-                    </label>
-                </div>
 
-                <div className="space-y-3 rounded-md border border-border p-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={statusBadgeVariant}>{trainingStatusLabel(state.status)}</Badge>
-                        <span className="text-sm text-muted-foreground">{state.message}</span>
-                    </div>
-                    <Progress value={state.progress_pct} />
-                    <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-4">
-                        <p>Époque : {state.current_epoch}/{state.total_epochs || "-"}</p>
-                        <p>Étape : {state.current_step || 0}</p>
-                        <p>Perte : {state.current_loss?.toFixed(4) ?? "-"}</p>
-                        <p>Vitesse : {state.current_speed != null ? `${state.current_speed.toFixed(1)} img/s` : "-"}</p>
-                    </div>
-                </div>
+                        <div className="grid gap-4 lg:grid-cols-2">
+                            <MetricList title="Perte par époque" items={state.epoch_losses.map((value) => value.toFixed(4))} />
+                            <MetricList
+                                title="Exactitude par époque"
+                                items={state.epoch_accuracies.map((value) => `${(value * 100).toFixed(2)}%`)}
+                            />
+                        </div>
 
-                <StepTimeline steps={state.steps ?? []} />
+                        {errorLogs.length > 0 ? <ErrorTracePanel logs={errorLogs} /> : null}
 
-                {state.sample_images && state.sample_images.length > 0 ? (
-                    <TrainingSamples samples={state.sample_images} />
-                ) : null}
-
-                <TrainingCurvesChart
-                    epochLosses={state.epoch_losses}
-                    epochAccuracies={state.epoch_accuracies}
-                    stepLosses={state.step_losses}
-                    stepAccuracies={state.step_accuracies}
-                    currentStepLosses={state.current_step_losses}
-                    currentStepAccuracies={state.current_step_accuracies}
-                    stepSpeeds={state.step_speeds}
-                    currentStepSpeeds={state.current_step_speeds}
-                    currentSpeed={state.current_speed}
-                />
-
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <MetricList title="Perte par époque" items={state.epoch_losses.map((value) => value.toFixed(4))} />
-                    <MetricList
-                        title="Exactitude par époque"
-                        items={state.epoch_accuracies.map((value) => `${(value * 100).toFixed(2)}%`)}
-                    />
-                </div>
-
-                {errorLogs.length > 0 ? <ErrorTracePanel logs={errorLogs} /> : null}
-
-                <LiveLogs logs={state.logs} />
+                        <LiveLogs logs={state.logs} />
+                    </CardContent>
+                </Card>
 
                 <TrainingResultsPanel
                     results={results}
                     onRefresh={() => void refreshResults()}
                     onDelete={(id) => void handleDeleteResult(id)}
                 />
-
-                {error ? (
-                    <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">
-                        {error}
-                    </div>
-                ) : null}
-
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Save className="h-3.5 w-3.5" />
-                    Les checkpoints sont sauvegardés dans <code>{modelPath}.json</code> et <code>{modelPath}_session.json</code>
-                </div>
-            </CardContent>
-        </Card>
+            </div>
+        </div>
     );
 }
 
@@ -731,6 +853,19 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
     );
 }
 
+// Native <details> collapsible — zero extra state, fully accessible.
+function FieldGroup({ title, children, defaultOpen = true }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
+    return (
+        <details open={defaultOpen} className="group rounded-lg border border-border">
+            <summary className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-4 py-3 text-sm font-semibold hover:bg-muted/50">
+                {title}
+                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="border-t border-border p-4">{children}</div>
+        </details>
+    );
+}
+
 function PreparedDatasetSummary({ item }: { item: PreparedDataset }) {
     const mutations = item.mutations.filter((mutation) => mutation.enabled).map((mutation) => mutation.label);
     return (
@@ -786,7 +921,7 @@ function TrainingPresetPanel({
                         <div key={preset.id} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
                             <button type="button" className="min-w-0 text-left" onClick={() => onLoad(preset)}>
                                 <p className="truncate text-sm font-medium">{preset.name}</p>
-                                <p className="truncate font-mono text-xs text-muted-foreground">custom_cnn · {preset.settings.backend ?? "-"}</p>
+                                <p className="truncate font-mono text-xs text-muted-foreground">{preset.settings.algorithm ?? "custom_cnn"} · {preset.settings.backend ?? "-"}</p>
                             </button>
                             <div className="flex shrink-0 gap-2">
                                 <Button type="button" variant="outline" size="sm" onClick={() => onRename(preset)} aria-label="Renommer">
@@ -814,7 +949,7 @@ function TrainingResultsPanel({
     onDelete: (id: string) => void;
 }) {
     return (
-        <div className="grid gap-3 rounded-md border border-border p-4">
+        <div className="grid gap-3 rounded-md border border-border bg-card p-4 shadow-card">
             <div className="flex items-center justify-between gap-2">
                 <h4 className="text-sm font-medium">Resultats comparables</h4>
                 <Button type="button" variant="secondary" size="sm" onClick={onRefresh}>
@@ -886,8 +1021,8 @@ function ModelPathControls({
     };
 
     return (
-        <div className="grid gap-3 rounded-md border border-border p-4">
-            <div className="grid gap-3 lg:grid-cols-3">
+        <div className="grid gap-3">
+            <div className="grid gap-3 md:grid-cols-2">
                 <Field label="Checkpoint existant" hint="Charge ou reprend un modèle déjà sauvegardé. La sélection remplit automatiquement le chemin actif.">
                     <Select
                         value={`${modelPath}.json`}
@@ -950,29 +1085,6 @@ function MetricList({ title, items }: { title: string; items: string[] }) {
                 className="max-h-32 space-y-1 overflow-auto pr-1 font-mono text-xs text-muted-foreground"
             >
                 {items.length === 0 ? <p>Aucune donnée pour le moment.</p> : items.map((item, index) => <p key={`${title}-${index}`}>#{index + 1} {item}</p>)}
-            </div>
-        </div>
-    );
-}
-
-function ModelBlueprintCard({ blueprint }: { blueprint: ModelBlueprint }) {
-    return (
-        <div className="rounded-md border border-border p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h4 className="text-sm font-medium">Structure du modèle</h4>
-                    <p className="text-xs text-muted-foreground">
-                        {blueprint.algorithm.toUpperCase()} · entrée {blueprint.input_size}px · {blueprint.n_classes} classes · {blueprint.node_count} unités
-                    </p>
-                </div>
-                <Badge variant="secondary">{blueprint.layers.length} blocs</Badge>
-            </div>
-            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                {blueprint.layers.map((layer, index) => (
-                    <div key={index} className="rounded border border-border/70 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-                        {Object.entries(layer).map(([key, value]) => `${key}:${value}`).join(" · ")}
-                    </div>
-                ))}
             </div>
         </div>
     );

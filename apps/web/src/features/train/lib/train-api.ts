@@ -8,6 +8,10 @@ export interface StartTrainingPayload {
     backend: "python" | "numpy" | "numba" | "gpu";
     algorithm?: string;
     mlp_hidden_size?: number;
+    // Parametres SOM (utilises seulement quand algorithm === "som")
+    som_width?: number;
+    som_height?: number;
+    som_pca_components?: number;
     /** Choix du dataset cible — pneumonia utilise data/chest_xray/, mnist utilise data/mnist/. */
     dataset: DatasetChoice;
     epochs: number;

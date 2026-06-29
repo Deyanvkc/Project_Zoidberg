@@ -1,23 +1,30 @@
-@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap");
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --background: 38 38% 97%;
-  --foreground: 210 18% 14%;
-  --muted: 204 20% 94%;
-  --muted-foreground: 215 12% 45%;
-  --border: 210 18% 86%;
+  --background: 210 30% 98%;
+  --foreground: 210 22% 13%;
+  --muted: 210 24% 95%;
+  --muted-foreground: 215 14% 42%;
+  --border: 214 20% 88%;
   --card: 0 0% 100%;
-  --card-foreground: 210 18% 14%;
-  --primary: 199 88% 40%;
+  --card-foreground: 210 22% 13%;
+  --primary: 199 89% 42%;
   --primary-foreground: 210 40% 98%;
-  --accent: 39 80% 93%;
-  --accent-foreground: 25 24% 24%;
-  --destructive: 0 68% 51%;
+  --accent: 195 60% 95%;
+  --accent-foreground: 200 40% 22%;
+  --destructive: 0 72% 51%;
   --destructive-foreground: 210 40% 98%;
+  --success: 160 72% 38%;
+  --success-foreground: 160 60% 97%;
+  --warn: 38 92% 48%;
+  --warn-foreground: 38 60% 12%;
+  --sidebar: 205 33% 14%;
+  --sidebar-foreground: 205 25% 80%;
+  --ring: 199 89% 42%;
 }
 
 * {
@@ -29,26 +36,39 @@ body {
   min-height: 100vh;
   font-family: "Space Grotesk", "Segoe UI", sans-serif;
   color: hsl(var(--foreground));
-  background:
-    radial-gradient(circle at 90% 0%, rgba(16, 185, 129, 0.08), transparent 36%),
-    radial-gradient(circle at 0% 100%, rgba(14, 165, 233, 0.12), transparent 30%),
-    hsl(var(--background));
+  /* Refonte « raffiné » : fond plat propre, plus de dégradé radial bruité. */
+  background: hsl(var(--background));
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 code,
 pre,
 .font-mono {
   font-family: "IBM Plex Mono", "SFMono-Regular", Menlo, monospace;
-}
-
-@media (max-width: 640px) {
-  body {
-    background:
-      radial-gradient(circle at 85% 0%, rgba(16, 185, 129, 0.12), transparent 40%),
-      hsl(var(--background));
-  }
+  font-feature-settings: "tnum" 1;
 }
 
 html {
   scroll-behavior: smooth;
+}
+
+/* Tabular numbers for live metrics so values don't jitter as they update. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(214 16% 80%);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(214 16% 70%);
+  background-clip: padding-box;
 }

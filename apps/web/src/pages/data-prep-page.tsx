@@ -46,6 +46,10 @@ export function DataPrepPage() {
     const [prepMessage, setPrepMessage] = useState<string | null>(null);
     const [prepProgress, setPrepProgress] = useState<PreparationProgress | null>(null);
     const [processing, setProcessing] = useState(false);
+    // Id of the preset currently loaded into the form. Set when a preset is
+    // loaded; null when composing a fresh one (or after the Nom is edited).
+    // Passed on save so editing updates in place instead of minting a new id.
+    const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
 
     const selected = useMemo(() => prepared.find((item) => item.id === selectedId) ?? null, [prepared, selectedId]);
     const currentPayload = useCallback(() => ({
@@ -152,15 +156,24 @@ export function DataPrepPage() {
     const savePreset = async () => {
         setError(null);
         try {
-            const response = await savePreparationPreset(currentPayload());
+            const response = await savePreparationPreset(currentPayload(), editingPresetId);
             setPrepPresets((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)]);
-            setPrepMessage("Preset de reglages sauvegarde.");
+            setEditingPresetId(response.item.id);
+            setPrepMessage(editingPresetId ? `Preset mis à jour : ${response.item.name}` : "Preset de reglages sauvegarde.");
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Impossible de sauvegarder le preset.");
         }
     };
 
+    // Reset the form to compose a brand-new preset (next save creates a new id).
+    const newPreset = () => {
+        setEditingPresetId(null);
+        setName("Préparation streaming");
+        setPrepMessage("Nouveau preset : la prochaine sauvegarde créera une entrée.");
+    };
+
     const loadPreset = (preset: DataPreparationPreset) => {
+        setEditingPresetId(preset.id);
         setName(preset.name);
         setTargetSize(Number(preset.resize.target_size ?? 64));
         setSquareCrop(Boolean(preset.resize.square_crop));
@@ -200,6 +213,7 @@ export function DataPrepPage() {
         try {
             await deletePreparationPreset(id);
             setPrepPresets((items) => items.filter((item) => item.id !== id));
+            if (editingPresetId === id) setEditingPresetId(null);
             setPrepMessage("Preset supprime.");
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Impossible de supprimer le preset.");
@@ -275,7 +289,7 @@ export function DataPrepPage() {
                     </CardHeader>
                     <CardContent className="grid gap-5">
                         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                            <Field label="Nom" hint="Nom donne a cette preparation pour la retrouver dans la liste et dans la page Entrainement."><Input value={name} onChange={(event) => setName(event.target.value)} /></Field>
+                            <Field label="Nom" hint="Nom donne a cette preparation pour la retrouver dans la liste et dans la page Entrainement. Modifier le nom d'un preset chargé en crée un nouveau."><Input value={name} onChange={(event) => { setName(event.target.value); setEditingPresetId(null); }} /></Field>
                             <Field label="Taille cible" hint="Dimension finale commune des images apres redimensionnement. Exemple : 64 signifie 64 x 64 pixels pour toutes les radios. Plus grand garde plus de details, mais coute plus de memoire et de temps."><Input type="number" min={24} value={targetSize} onChange={(event) => setTargetSize(Number(event.target.value) || 64)} /></Field>
                             <Field label="Ratio 1:1" hint="Si active, chaque image est d'abord transformee en carre en coupant au centre la hauteur ou la largeur la plus grande. Cette etape arrive avant le resize et avant les mutations.">
                                 <label className="flex h-10 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm">
@@ -371,10 +385,20 @@ export function DataPrepPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-3">
-                            <Button onClick={() => void savePreset()} variant="secondary"><Save className="h-4 w-4" /> Sauvegarder le preset</Button>
+                            <Button onClick={() => void savePreset()} variant="secondary">
+                                <Save className="h-4 w-4" />
+                                {editingPresetId ? "Mettre à jour le preset" : "Sauvegarder le preset"}
+                            </Button>
+                            {editingPresetId ? (
+                                <Button onClick={newPreset} variant="outline">Nouveau preset</Button>
+                            ) : null}
                             <Button onClick={() => void savePrepared()} disabled={processing}><Save className="h-4 w-4" /> Generer les images et selectionner</Button>
                             {prepMessage ? <span className="text-sm text-muted-foreground">{prepMessage}</span> : null}
                         </div>
+                        <p className="text-xs text-muted-foreground">
+                            « Sauvegarder le preset » n'enregistre que les réglages (réutilisables, sans images).
+                            Seul « Générer les images » crée une préparation sélectionnable dans la page Entraînement.
+                        </p>
                         {prepProgress ? (
                             <div className="grid gap-2 rounded-md border border-border p-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -399,12 +423,12 @@ export function DataPrepPage() {
                     </CardHeader>
                     <CardContent className="grid gap-2">
                         {prepPresets.length === 0 ? <p className="text-sm text-muted-foreground">Aucun preset sauvegarde.</p> : prepPresets.map((preset) => (
-                            <div key={preset.id} className="rounded-md border border-border p-3">
+                            <div key={preset.id} className={`rounded-md border p-3 ${preset.id === editingPresetId ? "border-primary bg-primary/10" : "border-border"}`}>
                                 <div className="flex items-start justify-between gap-2">
                                     <button type="button" className="min-w-0 text-left" onClick={() => loadPreset(preset)}>
                                         <p className="truncate text-sm font-medium">{preset.name}</p>
                                         <p className="font-mono text-xs text-muted-foreground">
-                                            {preset.id} Â· {String(preset.resize.target_size ?? "-")}px Â· {preset.resize.square_crop ? "crop 1:1 Â· " : ""}{preset.balance}
+                                            {preset.id} · {String(preset.resize.target_size ?? "-")}px · {preset.resize.square_crop ? "crop 1:1 · " : ""}{preset.balance}
                                         </p>
                                         <p className="text-xs text-muted-foreground">
                                             {preset.mutations.filter((mutation) => mutation.enabled).length} mutations actives

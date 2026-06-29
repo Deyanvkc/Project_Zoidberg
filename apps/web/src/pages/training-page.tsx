@@ -1,20 +1,10 @@
+import { useModel } from "@/app/model-context";
 import { TrainSection } from "@/features/train/components/train-section";
-import { CheckpointsSection } from "@/features/checkpoints/components/checkpoints-section";
 
-interface TrainingPageProps {
-    modelPath: string;
-    onModelPathChange: (value: string) => void;
-}
-
-export function TrainingPage({ modelPath, onModelPathChange }: TrainingPageProps) {
-    return (
-        <section className="grid items-start gap-6 xl:grid-cols-3 2xl:grid-cols-4">
-            <div className="xl:col-span-2 2xl:col-span-3">
-                <TrainSection modelPath={modelPath} onModelPathChange={onModelPathChange} />
-            </div>
-            <div className="flex flex-col gap-6">
-                <CheckpointsSection modelPath={modelPath} onSelectModelPath={onModelPathChange} />
-            </div>
-        </section>
-    );
+// TrainSection is itself a full config | monitor two-pane layout, so the page
+// is just a full-width host. Model switching lives in the Sauvegarde group
+// (Checkpoint existant) and on the dedicated Checkpoints page.
+export function TrainingPage() {
+    const { modelPath, setModelPath } = useModel();
+    return <TrainSection modelPath={modelPath} onModelPathChange={setModelPath} />;
 }
