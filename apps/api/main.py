@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -52,9 +53,17 @@ app = FastAPI(
     description="Backend API for the React/shadcn MNIST dashboard.",
 )
 
+# CORS restreint aux origines du dashboard local (Vite = 5173). Elargir via la
+# variable d'env ZOIDBERG_CORS_ORIGINS (CSV) si besoin d'un autre hote/port.
+_cors_origins = [
+    o.strip() for o in os.environ.get(
+        "ZOIDBERG_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",") if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )

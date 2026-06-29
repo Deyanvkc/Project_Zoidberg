@@ -106,7 +106,7 @@ Les branches `archive/*` (tags) conservent l'historique des branches obsolètes 
 
 ## Prerequisites
 
-- **Python 3.10+** with [uv](https://github.com/astral-sh/uv) installed
+- **Python 3.10+** (3.12 recommandé ; 3.13 fonctionne, sans numba — cf. ADR-008)
 - **Node.js 18+** with npm
 
 ## Quick Start
@@ -114,8 +114,11 @@ Les branches `archive/*` (tags) conservent l'historique des branches obsolètes 
 ### 1 — Install dependencies
 
 ```bash
-# Python venv + packages
-uv sync
+# Python venv + packages (uv)
+uv venv .venv
+uv pip install --python .venv -r apps/api/requirements.txt
+# ... ou sans uv :
+#   python -m venv .venv && .venv/bin/pip install -r apps/api/requirements.txt
 
 # Frontend packages
 npm install          # also installs root concurrently helper

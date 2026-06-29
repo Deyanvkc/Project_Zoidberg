@@ -31,7 +31,15 @@ def normalize_model_path(model_path: str) -> str:
     raw_path = str(model_path).strip() if model_path is not None else ""
     if not raw_path:
         raise ValueError("Model base path is empty.")
-    return str(Path(raw_path).with_suffix(".json"))
+    # Anti path-traversal : un chemin fourni par le client ne doit pas sortir du depot
+    # (sinon `../../..` permettrait de lire/ecraser un fichier arbitraire).
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        candidate = REPO_ROOT / candidate
+    resolved = candidate.with_suffix(".json").resolve()
+    if resolved != REPO_ROOT and REPO_ROOT not in resolved.parents:
+        raise ValueError("Model path must stay inside the repository.")
+    return str(resolved)
 
 
 def backend_from_network(network) -> str:

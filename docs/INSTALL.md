@@ -272,25 +272,26 @@ Ton navigateur s'ouvre sur JupyterLab (`http://localhost:8888/lab`). Si pas d'ou
 
 Premier notebook recommandé : **`01_eda_pneumonia.ipynb`** — analyse exploratoire complète du dataset.
 
-### 6.3 — Scripts en ligne de commande (à venir)
+### 6.3 — Scripts en ligne de commande
 
-Les wrappers `scripts/train_baseline.py`, `scripts/train_mlp.py`, `scripts/train_cnn.py`, `scripts/compare_algos.py` ne sont pas encore implémentés (ils lèvent `NotImplementedError` pour l'instant).
-
-En attendant, les scripts d'entraînement legacy fonctionnent :
+Les wrappers CLI sont **fonctionnels**. Chacun expose `--help` :
 
 ```bash
-# Régression logistique
-.venv/bin/python conception/baseline_fs/trainer.py
-.venv/bin/python conception/baseline_fs/tester.py
+# Régression logistique / MLP / CNN
+.venv/bin/python scripts/train_baseline.py --help
+.venv/bin/python scripts/train_mlp.py --help
+.venv/bin/python scripts/train_cnn.py --help          # backend python/numpy
 
-# MLP
-.venv/bin/python conception/mlp_fs/train_mlp.py
-.venv/bin/python conception/mlp_fs/test_mlp.py
+# CNN GPU rapide (CuPy) — modèle de production
+.venv/bin/python scripts/train_best_cnn.py --device gpu
+.venv/bin/python scripts/train_resplit_cnn.py --device gpu --image-size 96 --n-models 3
 
-# CNN sur MNIST (entraîne et évalue)
-.venv/bin/python train_mnist.py
+# Comparaison K-Fold + rapport
+.venv/bin/python scripts/compare_algos.py --k 5 --train-limit 500
+.venv/bin/python scripts/generate_report.py            # -> docs/REPORT.html
 ```
 
+Détails et exemples complets : [`docs/USAGE.md`](USAGE.md).
 (Adapter `python` → `.venv\Scripts\python` sur Windows.)
 
 ---

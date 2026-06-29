@@ -1,4 +1,8 @@
 -r apps/api/requirements.txt
 
-# Software test runner used by tests/.
+# Software test runner + couverture (utilises par tests/ et la CI).
 pytest>=8.0.0
+pytest-cov>=5.0.0
+
+# Lint (erreurs reelles uniquement en CI : ruff check --select=E9,F63,F7,F82).
+ruff>=0.6.0

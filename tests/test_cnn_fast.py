@@ -16,7 +16,7 @@ import train_mnist  # noqa: E402
 from cnn.fast_backend import build_fast_pneumonia_net, FastConvNet  # noqa: E402
 from scripts.train_cnn import build_pneumonia_network  # noqa: E402
 
-IMG = 32  # assez grand pour 3 conv+pool, assez petit pour rester rapide
+IMG = 64  # taille de production : l'archi a 4 conv+pool, 32 collapse avant la 4e conv
 
 
 def _copy_into_fast(per_image_net, fast_net):

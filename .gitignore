@@ -38,3 +38,11 @@ mnist_model*
 **/.ipynb_checkpoints/
 notebooks/outputs/
 grading-criteria.txt
+
+# Secrets / credentials (ne jamais committer)
+.env
+.env.*
+!.env.example
+**/.kaggle/kaggle.json
+*.pem
+*.key

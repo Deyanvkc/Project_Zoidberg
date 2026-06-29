@@ -748,6 +748,7 @@ class TrainingManager:
             ) from exc
 
         backend_module = train_mnist.load_backend(backend="numba")
+        n_classes = 3 if label_mode == "trinary" else 2
         network = self._network if (resuming and self._network is not None) else train_cnn.build_pneumonia_network(
             backend_module,
             image_size=image_size,
