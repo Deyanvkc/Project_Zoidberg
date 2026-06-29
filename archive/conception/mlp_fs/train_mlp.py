@@ -6,7 +6,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 # import des classes
-from src._legacy.model_manager import ModelManager
+from archive.conception.model_manager import ModelManager
 from src.models.mlp import MLP
 
 if __name__ == "__main__":

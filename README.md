@@ -83,7 +83,7 @@ zoidberg-2.0/
 ├── data/                             # gitignored (chest_Xray, mnist)
 ├── checkpoints/                      # modèles entraînés exposés à l'app et aux scripts
 ├── cnn/                              # implémentations CNN historiques, exposées via src.models.cnn
-├── conception/                       # archive — anciens scripts d'entraînement, ne pas utiliser pour les runs finaux
+├── archive/                          # code archivé (conception/ — anciens scripts, référence historique)
 ├── train_mnist.py                    # legacy — entrée CNN sur MNIST
 └── model_io.py                       # compatibilité — réexporte la persistance CNN depuis src/persistence.py
 ```

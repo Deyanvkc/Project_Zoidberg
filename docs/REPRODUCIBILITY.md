@@ -3,6 +3,19 @@
 Every final run must be reproducible from the committed code, the Kaggle
 dataset, the checkpoint path, and the row written to `experiments/runs.csv`.
 
+## Dependency locking
+
+Trois niveaux, du plus souple au plus strict :
+
+- `pyproject.toml` / `requirements.txt` — contraintes minimales (`>=`).
+- `uv.lock` — résolution complète multi-plateforme (`uv sync` rejoue l'environnement à l'identique).
+- `requirements.lock` — gel exact (`pip freeze`) de l'environnement de référence
+  (Python 3.13, sans numba) ; `pip install -r requirements.lock` pour reproduire au octet près.
+
+> Le rapport `docs/REPORT.html` est **autoportant** (figures intégrées). Pour
+> régénérer les figures localement, exécuter d'abord les notebooks 01–12
+> (ils peuplent `notebooks/outputs/`, gitignoré), puis `scripts/generate_report.py`.
+
 ## Fixed Defaults
 
 Unless a command overrides them, the project defaults are:

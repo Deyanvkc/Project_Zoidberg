@@ -24,7 +24,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install \
             numpy pillow pytest pytest-cov \
-            fastapi pydantic \
+            fastapi pydantic httpx \
             matplotlib seaborn pandas \
             scikit-learn
 
