@@ -143,7 +143,8 @@ class AvgMetrics(BaseModel):
 
 class EvaluateResponse(BaseModel):
     model_path: str
-    backend: Literal["python", "numpy", "numba"]
+    # "gpu"/"cpu" possibles pour l'évaluation batchée (cascade FastConvNet).
+    backend: Literal["python", "numpy", "numba", "gpu", "cpu"]
     dataset: DatasetChoice
     samples: int
     accuracy: float

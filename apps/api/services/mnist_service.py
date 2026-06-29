@@ -230,6 +230,35 @@ def _build_eval_response(model_base_path, backend, dataset, y_true, y_pred, clas
     }
 
 
+def _best_eval_device() -> str:
+    """GPU si CuPy + une carte CUDA sont présents, sinon CPU."""
+    try:
+        import cupy as cp
+        if cp.cuda.runtime.getDeviceCount() > 0:
+            return "gpu"
+    except Exception:
+        pass
+    return "cpu"
+
+
+def _fast_stage_proba(stage1_path: str, stage2_path: str, Xb):
+    """Charge deux étages CNN en FastConvNet et renvoie (p1, p2, device) en BATCH.
+
+    FastConvNet fait du im2col+GEMM batché (≫ la prédiction par image de
+    NeuralNetwork). Essaie le GPU si dispo, repli CPU en cas d'échec CUDA."""
+    from cnn.fast_backend import FastConvNet
+    devices = ["gpu", "cpu"] if _best_eval_device() == "gpu" else ["cpu"]
+    last_exc = None
+    for device in devices:
+        try:
+            s1 = FastConvNet.load(stage1_path, n_classes=2, device=device)
+            s2 = FastConvNet.load(stage2_path, n_classes=2, device=device)
+            return np.asarray(s1.predict_proba(Xb)), np.asarray(s2.predict_proba(Xb)), device
+        except Exception as exc:  # GPU indispo / kernels : on retombe sur CPU
+            last_exc = exc
+    raise RuntimeError(f"cascade eval — chargement/prédiction des étages échoué : {last_exc}")
+
+
 def _evaluate_special_model(kind, path, dataset, test_limit, pneumonia_image_size):
     """Évalue les modèles non-CNN (cascade / som / baseline / mlp) sur le test pneumonia."""
     if dataset != "pneumonia":
@@ -237,15 +266,15 @@ def _evaluate_special_model(kind, path, dataset, test_limit, pneumonia_image_siz
     limit = None if int(test_limit) == 0 else int(test_limit)
 
     if kind == "cascade":
-        from src.models.hierarchical import HierarchicalClassifier
-        clf = HierarchicalClassifier.load(str(path))
+        import json as _json
+        meta = _json.loads((Path(path) / "cascade_meta.json").read_text(encoding="utf-8"))
         data = next((REPO_ROOT / "data" / n for n in ("chest_Xray", "chest_xray")
                      if (REPO_ROOT / "data" / n).exists()), None)
         ds = PneumoniaDataset(root=str(data / "test"), image_size=pneumonia_image_size,
                               output_format="tensor3d", n_classes=3, label_mode="trinary", seed=42)
         # Décode seulement `limit` images (pas tout le split), échantillonnées
         # aléatoirement (le split est ordonné par classe : prendre les N premières
-        # ne donnerait que des NORMAL). Puis prédiction batchée si dispo.
+        # ne donnerait que des NORMAL).
         import random as _random
         order = list(range(len(ds)))
         if limit is not None and int(limit) < len(order):
@@ -257,18 +286,15 @@ def _evaluate_special_model(kind, path, dataset, test_limit, pneumonia_image_siz
             X.append(xi)
             y.append(int(yi))
         Xb = np.asarray(X, dtype="float32")
-        # Recompose la distribution 3 classes comme HierarchicalClassifier.predict_proba,
-        # mais via les forwards batchés des deux étages.
-        def _stage_proba(stage, batch):
-            if hasattr(stage, "predict_proba"):
-                return np.asarray(stage.predict_proba(batch))
-            return np.asarray([np.asarray(stage.predict(s)).reshape(-1) for s in batch])
-        p1 = _stage_proba(clf.stage1, Xb)
-        p2 = _stage_proba(clf.stage2, Xb)
+        # Étages chargés en FastConvNet -> prédiction BATCHÉE (GPU si dispo).
+        # Recompose la distribution 3 classes comme HierarchicalClassifier.predict_proba.
+        p1, p2, used_device = _fast_stage_proba(
+            str(Path(path) / meta["stages"]["stage1"]),
+            str(Path(path) / meta["stages"]["stage2"]), Xb)
         p_pneu = p1[:, 1]
         proba3 = np.stack([p1[:, 0], p_pneu * p2[:, 0], p_pneu * p2[:, 1]], axis=1)
         y_pred = proba3.argmax(axis=1).tolist()
-        return _build_eval_response(path, "python", dataset, y, y_pred,
+        return _build_eval_response(path, used_device, dataset, y, y_pred,
                                     ["NORMAL", "PNEUMONIA-VIRUS", "PNEUMONIA-BACTERIA"])
 
     if kind == "som":
