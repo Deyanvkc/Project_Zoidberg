@@ -28,7 +28,7 @@ function buildPolyline(values: number[], min: number, max: number, count: number
     const range = max - min || 1;
     return values
         .map((v, i) => {
-            const x = MARGIN.left + (count <= 1 ? innerWidth / 2 : (i / (count - 1)) * innerWidth);
+            const x = MARGIN.left + (count <= 1 ?innerWidth / 2 : (i / (count - 1)) * innerWidth);
             const y = MARGIN.top + (1 - (v - min) / range) * innerHeight;
             return `${x},${y}`;
         })
@@ -48,7 +48,7 @@ function buildYTicks(min: number, max: number, count = 5) {
 
 function xLabel(index: number, count: number) {
     const innerWidth = WIDTH - MARGIN.left - MARGIN.right;
-    return MARGIN.left + (count <= 1 ? innerWidth / 2 : (index / (count - 1)) * innerWidth);
+    return MARGIN.left + (count <= 1 ?innerWidth / 2 : (index / (count - 1)) * innerWidth);
 }
 
 // ---------------------------------------------------------------------------
@@ -60,8 +60,8 @@ function EpochChart({ epochLosses, epochAccuracies }: { epochLosses: number[]; e
     const innerHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
 
     const validLosses = epochLosses.filter(Number.isFinite);
-    let minLoss = validLosses.length ? Math.min(...validLosses) : 0;
-    let maxLoss = validLosses.length ? Math.max(...validLosses) : 1;
+    let minLoss = validLosses.length ?Math.min(...validLosses) : 0;
+    let maxLoss = validLosses.length ?Math.max(...validLosses) : 1;
     if (minLoss === maxLoss) { const d = Math.max(0.1, Math.abs(minLoss) * 0.1); minLoss -= d; maxLoss += d; }
 
     const lossPoints = buildPolyline(epochLosses, minLoss, maxLoss, count);
@@ -108,15 +108,15 @@ function StepChart({ steps, accuracies, epochIndex, isLive }: { steps: number[];
     const count = steps.length;
 
     const valid = steps.filter(Number.isFinite);
-    let minV = valid.length ? Math.min(...valid) : 0;
-    let maxV = valid.length ? Math.max(...valid) : 1;
+    let minV = valid.length ?Math.min(...valid) : 0;
+    let maxV = valid.length ?Math.max(...valid) : 1;
     if (minV === maxV) { const d = Math.max(0.1, Math.abs(minV) * 0.1); minV -= d; maxV += d; }
 
     const points = buildPolyline(steps, minV, maxV, count);
     const accPoints = buildPolyline(accuracies, 0, 1, accuracies.length);
     const yTicks = buildYTicks(minV, maxV);
 
-    const label = isLive ? "époque en cours" : `époque ${epochIndex + 1}`;
+    const label = isLive ?"époque en cours" : `époque ${epochIndex + 1}`;
 
     if (count === 0) return <EmptyState label={`Aucune donnée d'étape pour ${label}.`} />;
 
@@ -163,15 +163,15 @@ function SpeedChart({ speeds, epochIndex, isLive }: { speeds: number[]; epochInd
     const count = speeds.length;
 
     const valid = speeds.filter(Number.isFinite);
-    let minV = valid.length ? Math.min(...valid) : 0;
-    let maxV = valid.length ? Math.max(...valid) : 1;
+    let minV = valid.length ?Math.min(...valid) : 0;
+    let maxV = valid.length ?Math.max(...valid) : 1;
     if (minV === maxV) { const d = Math.max(0.1, Math.abs(minV) * 0.1); minV -= d; maxV += d; }
     // don't let min go below zero for speed
     minV = Math.max(0, minV - (maxV - minV) * 0.1);
 
     const points = buildPolyline(speeds, minV, maxV, count);
     const yTicks = buildYTicks(minV, maxV);
-    const label = isLive ? "époque en cours" : `époque ${epochIndex + 1}`;
+    const label = isLive ?"époque en cours" : `époque ${epochIndex + 1}`;
 
     if (count === 0) return <EmptyState label={`Aucune donnée de vitesse pour ${label}.`} />;
 
@@ -283,11 +283,11 @@ export function TrainingCurvesChart({
     const hasLiveSpeed = currentStepSpeeds.length > 0;
     // The epoch to display: -1 → live, else index into stepLosses
     const isLive = epochIndex === -1;
-    const clampedEpochIndex = isLive ? -1 : Math.min(epochIndex, Math.max(0, completedCount - 1));
+    const clampedEpochIndex = isLive ?-1 : Math.min(epochIndex, Math.max(0, completedCount - 1));
 
-    const rawLoss = isLive ? currentStepLosses : (stepLosses[clampedEpochIndex] ?? []);
-    const rawAcc = isLive ? currentStepAccuracies : (stepAccuracies[clampedEpochIndex] ?? []);
-    const rawSpeed = isLive ? currentStepSpeeds : (stepSpeeds[clampedEpochIndex] ?? []);
+    const rawLoss = isLive ?currentStepLosses : (stepLosses[clampedEpochIndex] ?? []);
+    const rawAcc = isLive ?currentStepAccuracies : (stepAccuracies[clampedEpochIndex] ?? []);
+    const rawSpeed = isLive ?currentStepSpeeds : (stepSpeeds[clampedEpochIndex] ?? []);
 
     const downsampledSteps = useMemo(() => {
         const interval = Math.max(1, stepInterval);
@@ -322,7 +322,7 @@ export function TrainingCurvesChart({
         return out;
     }, [rawSpeed, stepInterval]);
 
-    const epochSelectorValue = isLive ? "live" : String(clampedEpochIndex + 1);
+    const epochSelectorValue = isLive ?"live" : String(clampedEpochIndex + 1);
     const speedEpochCount = stepSpeeds.length;
 
     // Epoch selector used for both Steps and Speed tabs
@@ -331,14 +331,14 @@ export function TrainingCurvesChart({
             Époque
             <select
                 value={epochSelectorValue}
-                onChange={(e) => setEpochIndex(e.target.value === "live" ? -1 : Number(e.target.value) - 1)}
+                onChange={(e) => setEpochIndex(e.target.value === "live" ?-1 : Number(e.target.value) - 1)}
                 className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"
             >
                 {liveData && <option value="live">En direct</option>}
-                {(tab === "speed" ? stepSpeeds : stepLosses).map((_, i) => (
+                {(tab === "speed" ?stepSpeeds : stepLosses).map((_, i) => (
                     <option key={i} value={String(i + 1)}>Époque {i + 1}</option>
                 ))}
-                {!liveData && (tab === "speed" ? speedEpochCount : completedCount) === 0 && <option value="live" disabled>Aucune donnée</option>}
+                {!liveData && (tab === "speed" ?speedEpochCount : completedCount) === 0 && <option value="live" disabled>Aucune donnée</option>}
             </select>
         </label>
     );
@@ -363,19 +363,19 @@ export function TrainingCurvesChart({
                 <h4 className="mr-auto text-sm font-medium text-foreground">Courbes d'entraînement</h4>
                 <div className="flex rounded-md border border-border text-xs overflow-hidden">
                     <button
-                        className={cn("px-3 py-1 transition-colors", tab === "epochs" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+                        className={cn("px-3 py-1 transition-colors", tab === "epochs" ?"bg-primary text-primary-foreground" : "hover:bg-muted")}
                         onClick={() => setTab("epochs")}
                     >
                         Époques
                     </button>
                     <button
-                        className={cn("px-3 py-1 transition-colors border-l border-border", tab === "steps" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+                        className={cn("px-3 py-1 transition-colors border-l border-border", tab === "steps" ?"bg-primary text-primary-foreground" : "hover:bg-muted")}
                         onClick={() => setTab("steps")}
                     >
                         Étapes
                     </button>
                     <button
-                        className={cn("px-3 py-1 transition-colors border-l border-border", tab === "speed" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+                        className={cn("px-3 py-1 transition-colors border-l border-border", tab === "speed" ?"bg-primary text-primary-foreground" : "hover:bg-muted")}
                         onClick={() => setTab("speed")}
                     >
                         Vitesse

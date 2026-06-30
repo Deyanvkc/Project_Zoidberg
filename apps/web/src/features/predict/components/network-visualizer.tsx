@@ -97,7 +97,7 @@ function layerLabel(layer: NetworkLayerInfo): string {
         case "ConvolutionalLayer":
             return `Conv ${layer.nb_filters}×${layer.filter_size}²`;
         case "PoolingLayer":
-            return `Pool ${layer.pool_size}${layer.stride && layer.stride !== layer.pool_size ? `/${layer.stride}` : ""}`;
+            return `Pool ${layer.pool_size}${layer.stride && layer.stride !== layer.pool_size ?`/${layer.stride}` : ""}`;
         case "ReLULayer":
             return "ReLU";
         case "FlattenLayer":
@@ -116,16 +116,16 @@ function LayerBlock({ layer, index, lit }: LayerBlockProps) {
     return (
         <div
             className="flex flex-col items-center gap-2"
-            style={{ transition: "opacity 300ms", opacity: lit ? 1 : 0.45 }}
+            style={{ transition: "opacity 300ms", opacity: lit ?1 : 0.45 }}
         >
             {/* glow ring when lit */}
             <div
                 className="relative flex flex-col items-center rounded-lg border p-2 text-center"
                 style={{
                     minWidth: 72,
-                    borderColor: lit ? "hsl(var(--primary))" : "hsl(var(--border))",
-                    background: lit ? "hsl(var(--primary) / 0.08)" : "hsl(var(--muted) / 0.4)",
-                    boxShadow: lit ? "0 0 10px 2px hsl(var(--primary) / 0.25)" : "none",
+                    borderColor: lit ?"hsl(var(--primary))" : "hsl(var(--border))",
+                    background: lit ?"hsl(var(--primary) / 0.08)" : "hsl(var(--muted) / 0.4)",
+                    boxShadow: lit ?"0 0 10px 2px hsl(var(--primary) / 0.25)" : "none",
                     transition: "border-color 300ms, box-shadow 300ms, background 300ms",
                 }}
             >
@@ -191,7 +191,7 @@ export function NetworkVisualizer({ modelPath, backend, animateTick }: NetworkVi
             });
             setNetworkInfo(info);
         } catch (e) {
-            setError(e instanceof Error ? e.message : "Impossible de charger l'architecture du réseau.");
+            setError(e instanceof Error ?e.message : "Impossible de charger l'architecture du réseau.");
         } finally {
             setLoading(false);
         }
@@ -267,13 +267,13 @@ export function NetworkVisualizer({ modelPath, backend, animateTick }: NetworkVi
                                     <LayerBlock
                                         layer={layer}
                                         index={i}
-                                        lit={litLayer === null ? true : litLayer === i}
+                                        lit={litLayer === null ?true : litLayer === i}
                                     />
                                     {i < networkInfo.layers.length - 1 && (
                                         <div
                                             className="self-center shrink-0 text-muted-foreground"
                                             style={{
-                                                opacity: litLayer === null ? 0.35 : litLayer >= i ? 0.9 : 0.2,
+                                                opacity: litLayer === null ?0.35 : litLayer >= i ?0.9 : 0.2,
                                                 transition: "opacity 300ms",
                                                 paddingTop: 2,
                                                 fontSize: 16,

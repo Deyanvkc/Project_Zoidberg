@@ -26,7 +26,7 @@ export function CheckpointsSection({ modelPath, onSelectModelPath }: Checkpoints
             const response = await fetchCheckpoints();
             setItems(response.items);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de charger les checkpoints.");
+            setError(cause instanceof Error ?cause.message : "Impossible de charger les checkpoints.");
         } finally {
             setLoading(false);
         }
@@ -58,16 +58,16 @@ export function CheckpointsSection({ modelPath, onSelectModelPath }: Checkpoints
                     </div>
                     <Button variant="outline" onClick={loadCheckpoints} disabled={loading}>
                         <RefreshCw className="h-4 w-4" />
-                        {loading ? "Rafraîchissement" : "Rafraîchir"}
+                        {loading ?"Rafraîchissement" : "Rafraîchir"}
                     </Button>
                 </div>
 
-                {error ? (
+                {error ?(
                     <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">{error}</div>
                 ) : null}
 
                 <div className="max-h-[32rem] min-h-[8rem] space-y-2 overflow-auto rounded-md border border-border p-2">
-                    {filtered.length === 0 ? (
+                    {filtered.length === 0 ?(
                         <p className="px-2 py-3 text-sm text-muted-foreground">Aucun checkpoint trouvé.</p>
                     ) : (
                         filtered.map((path) => {
@@ -77,7 +77,7 @@ export function CheckpointsSection({ modelPath, onSelectModelPath }: Checkpoints
                                     key={path}
                                     type="button"
                                     className={`w-full rounded-md border px-3 py-2 text-left text-sm transition ${selected
-                                            ? "border-primary bg-primary/10 text-primary"
+                                            ?"border-primary bg-primary/10 text-primary"
                                             : "border-border hover:border-primary/30 hover:bg-muted"
                                         }`}
                                     onClick={() => onSelectModelPath(path.replace(/\.json$/, ""))}

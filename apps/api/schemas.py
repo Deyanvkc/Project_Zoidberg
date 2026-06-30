@@ -10,6 +10,8 @@ BackendChoice = Literal["auto", "python", "numpy", "numba"]
 TrainBackendChoice = Literal["python", "numpy", "numba", "gpu"]
 TrainingStatus = Literal["idle", "running", "paused", "stopped", "completed", "error"]
 DatasetChoice = Literal["mnist", "pneumonia"]
+PneumoniaLabelMode = Literal["binary", "normal_virus", "normal_bacteria", "subtype", "trinary"]
+CnnArchitecture = Literal["compact", "deep"]
 
 
 class TrainStartRequest(BaseModel):
@@ -33,7 +35,10 @@ class TrainStartRequest(BaseModel):
     pneumonia_balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
     pneumonia_image_size: int = Field(default=64, ge=24)
     # Tâche de classification cible
-    pneumonia_label_mode: Literal["binary", "subtype", "trinary"] = "binary"
+    pneumonia_label_mode: PneumoniaLabelMode = "binary"
+    cnn_decision_threshold_enabled: bool = False
+    cnn_decision_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    cnn_architecture: CnnArchitecture = "compact"
     prepared_dataset_id: str | None = None
 
 
@@ -54,7 +59,7 @@ class DataPreparationPresetRequest(BaseModel):
     mutations: list[dict[str, Any]] = Field(default_factory=list)
     class_targets: dict[str, int | None] = Field(default_factory=dict)
     balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
-    label_mode: Literal["binary", "subtype", "trinary"] = "binary"
+    label_mode: PneumoniaLabelMode = "binary"
     seed: int = 42
 
 
@@ -64,7 +69,7 @@ class PreparedDatasetCreateRequest(BaseModel):
     mutations: list[dict[str, Any]] = Field(default_factory=list)
     class_targets: dict[str, int | None] = Field(default_factory=dict)
     balance: Literal["oversample", "undersample", "class_weight", "none"] = "none"
-    label_mode: Literal["binary", "subtype", "trinary"] = "binary"
+    label_mode: PneumoniaLabelMode = "binary"
     seed: int = 42
 
 
@@ -106,6 +111,18 @@ class EvaluateRequest(BaseModel):
     dataset: DatasetChoice = "pneumonia"
     test_limit: int = Field(default=500, ge=0)
     pneumonia_image_size: int = Field(default=64, ge=24)
+    cnn_decision_threshold_enabled: bool | None = None
+    cnn_decision_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    force_reload: bool = False
+
+
+class ThresholdCurveRequest(BaseModel):
+    model_base_path: str = "checkpoints/mnist_cnn"
+    backend_choice: BackendChoice = "auto"
+    dataset: DatasetChoice = "pneumonia"
+    test_limit: int = Field(default=40, ge=0)
+    pneumonia_image_size: int = Field(default=64, ge=24)
+    steps: int = Field(default=101, ge=2, le=501)
     force_reload: bool = False
 
 
@@ -146,6 +163,32 @@ class EvaluateResponse(BaseModel):
     roc_auc: float | None = None
     average_precision: float | None = None
     per_class_metrics: dict[int, ClassMetrics] | None = None
+    decision_threshold_enabled: bool = False
+    decision_threshold: float | None = None
+
+
+class ThresholdCurvePoint(BaseModel):
+    threshold: float
+    accuracy: float
+    precision: float
+    recall: float
+    f1: float
+    true_positive: int
+    false_positive: int
+    true_negative: int
+    false_negative: int
+    predicted_positive: int
+
+
+class ThresholdCurveResponse(BaseModel):
+    model_path: str
+    backend: Literal["python", "numpy", "numba"]
+    dataset: DatasetChoice
+    label_mode: PneumoniaLabelMode
+    positive_class_name: str
+    samples: int
+    current_threshold: float
+    points: list[ThresholdCurvePoint]
 
 
 class PredictRequest(BaseModel):
@@ -155,6 +198,8 @@ class PredictRequest(BaseModel):
     image_data: str
     top_k: int = Field(default=3, ge=1, le=10)
     pneumonia_image_size: int = Field(default=64, ge=24)
+    cnn_decision_threshold_enabled: bool | None = None
+    cnn_decision_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     force_reload: bool = False
 
 
@@ -174,6 +219,8 @@ class PredictResponse(BaseModel):
     top_k: list[PredictionItem]
     probabilities: list[float]
     preprocessed_image_data: str
+    decision_threshold_enabled: bool = False
+    decision_threshold: float | None = None
 
 
 class CheckpointsResponse(BaseModel):

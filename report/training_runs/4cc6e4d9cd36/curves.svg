@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="340" viewBox="0 0 760 340">
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <text x="24" y="24" font-family="Arial" font-size="16" font-weight="700">Training curves</text>
+  <text x="24" y="48" font-family="Arial" font-size="12" fill="#334155">Blue: loss per epoch | Orange: accuracy per epoch</text>
+  <line x1="48" y1="292" x2="712" y2="292" stroke="#94a3b8"/>
+  <line x1="48" y1="24" x2="48" y2="292" stroke="#94a3b8"/>
+  <polyline points="48.0,24.0 92.3,45.7 136.5,60.3 180.8,81.3 225.1,93.2 269.3,106.5 313.6,122.4 357.9,143.4 402.1,163.4 446.4,181.7 490.7,202.1 534.9,223.9 579.2,246.8 623.5,274.2 667.7,292.0 712.0,282.2" fill="none" stroke="#0284c7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <polyline points="48.0,188.2 92.3,188.2 136.5,188.2 180.8,188.2 225.1,188.2 269.3,188.2 313.6,188.2 357.9,188.2 402.1,188.2 446.4,188.2 490.7,188.2 534.9,188.9 579.2,189.6 623.5,188.9 667.7,142.6 712.0,179.0" fill="none" stroke="#d97706" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="48" y="322" font-family="Arial" font-size="11" fill="#64748b">epochs: 16</text>
+  <text x="580" y="322" font-family="Arial" font-size="11" fill="#64748b">final acc: 42.15%</text>
+</svg>

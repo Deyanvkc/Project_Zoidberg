@@ -17,6 +17,8 @@ from .schemas import (
     PredictResponse,
     PreparedDatasetCreateRequest,
     RenameRequest,
+    ThresholdCurveRequest,
+    ThresholdCurveResponse,
     TrainControlResponse,
     TrainStartRequest,
     TrainState,
@@ -36,7 +38,13 @@ from .services.dataset_prep_service import (
     rename_prepared_dataset,
     save_preparation_preset,
 )
-from .services.mnist_service import evaluate_saved_model, get_network_info, list_checkpoints, predict_drawn_digit
+from .services.mnist_service import (
+    evaluate_saved_model,
+    get_network_info,
+    list_checkpoints,
+    predict_drawn_digit,
+    threshold_curve_for_model,
+)
 from .services.training_manager import TrainingManager
 from .services.training_registry_service import (
     delete_training_preset,
@@ -252,6 +260,32 @@ def evaluate(payload: EvaluateRequest) -> dict:
             dataset=payload.dataset,
             test_limit=payload.test_limit,
             pneumonia_image_size=payload.pneumonia_image_size,
+            decision_threshold_enabled=payload.cnn_decision_threshold_enabled,
+            decision_threshold=payload.cnn_decision_threshold,
+            force_reload=payload.force_reload,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/evaluate/threshold-curve", response_model=ThresholdCurveResponse)
+def threshold_curve(payload: ThresholdCurveRequest) -> dict:
+    state = manager.get_state()
+    if state.get("status") == "running":
+        raise HTTPException(
+            status_code=409,
+            detail="Exploration du seuil indisponible pendant un entrainement actif.",
+        )
+    try:
+        return threshold_curve_for_model(
+            model_base_path=payload.model_base_path,
+            backend_choice=payload.backend_choice,
+            dataset=payload.dataset,
+            test_limit=payload.test_limit,
+            pneumonia_image_size=payload.pneumonia_image_size,
+            steps=payload.steps,
             force_reload=payload.force_reload,
         )
     except FileNotFoundError as exc:
@@ -270,6 +304,8 @@ def predict(payload: PredictRequest) -> dict:
             image_data=payload.image_data,
             top_k=payload.top_k,
             pneumonia_image_size=payload.pneumonia_image_size,
+            decision_threshold_enabled=payload.cnn_decision_threshold_enabled,
+            decision_threshold=payload.cnn_decision_threshold,
             force_reload=payload.force_reload,
         )
     except FileNotFoundError as exc:

@@ -69,7 +69,7 @@ export function App() {
                                         to={to}
                                         className={({ isActive }) =>
                                             `inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${isActive
-                                                ? "border-primary/40 bg-primary/15 text-primary"
+                                                ?"border-primary/40 bg-primary/15 text-primary"
                                                 : "border-border bg-background text-muted-foreground hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
                                             }`
                                         }

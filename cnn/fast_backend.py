@@ -491,20 +491,45 @@ class FastConvNet:
         return cls(layers, n_classes=n_classes, device=device)
 
 
-def build_fast_pneumonia_net(image_size=64, n_classes=2, device="cpu"):
+def _normalize_cnn_architecture(architecture):
+    architecture = (architecture or "compact").strip().lower()
+    if architecture not in {"compact", "deep"}:
+        raise ValueError("Architecture CNN inconnue: %r. Valeurs: compact, deep." % architecture)
+    return architecture
+
+
+def build_fast_pneumonia_net(image_size=64, n_classes=2, device="cpu", architecture="compact"):
     """Même architecture que scripts/train_cnn.py, version batchée."""
     xp = get_xp(device)
-    layers = [
-        ConvolutionalLayer(16, 5, 1, xp=xp), ReLULayer(xp=xp),
-        PoolingLayer(2, 2, "max", False, xp=xp),
-        ConvolutionalLayer(32, 3, 16, xp=xp), ReLULayer(xp=xp),
-        PoolingLayer(2, 2, "max", False, xp=xp),
-        ConvolutionalLayer(64, 3, 32, xp=xp), ReLULayer(xp=xp),
-        PoolingLayer(2, 2, "max", False, xp=xp),
-        ConvolutionalLayer(128, 3, 64, xp=xp), ReLULayer(xp=xp),
-        PoolingLayer(2, 2, "max", False, xp=xp),
-        GlobalAveragePoolingLayer(xp=xp),
-        FullyConnectedLayer(128, 64, xp=xp), ReLULayer(xp=xp),
-        FullyConnectedLayer(64, n_classes, xp=xp),
-    ]
+    architecture = _normalize_cnn_architecture(architecture)
+    if architecture == "deep":
+        layers = [
+            ConvolutionalLayer(32, 3, 1, xp=xp), ReLULayer(xp=xp),
+            ConvolutionalLayer(32, 3, 32, xp=xp), ReLULayer(xp=xp),
+            PoolingLayer(2, 2, "max", False, xp=xp),
+            ConvolutionalLayer(64, 3, 32, xp=xp), ReLULayer(xp=xp),
+            ConvolutionalLayer(64, 3, 64, xp=xp), ReLULayer(xp=xp),
+            PoolingLayer(2, 2, "max", False, xp=xp),
+            ConvolutionalLayer(128, 3, 64, xp=xp), ReLULayer(xp=xp),
+            ConvolutionalLayer(128, 3, 128, xp=xp), ReLULayer(xp=xp),
+            PoolingLayer(2, 2, "max", False, xp=xp),
+            ConvolutionalLayer(256, 3, 128, xp=xp), ReLULayer(xp=xp),
+            GlobalAveragePoolingLayer(xp=xp),
+            FullyConnectedLayer(256, 64, xp=xp), ReLULayer(xp=xp),
+            FullyConnectedLayer(64, n_classes, xp=xp),
+        ]
+    else:
+        layers = [
+            ConvolutionalLayer(16, 5, 1, xp=xp), ReLULayer(xp=xp),
+            PoolingLayer(2, 2, "max", False, xp=xp),
+            ConvolutionalLayer(32, 3, 16, xp=xp), ReLULayer(xp=xp),
+            PoolingLayer(2, 2, "max", False, xp=xp),
+            ConvolutionalLayer(64, 3, 32, xp=xp), ReLULayer(xp=xp),
+            PoolingLayer(2, 2, "max", False, xp=xp),
+            ConvolutionalLayer(128, 3, 64, xp=xp), ReLULayer(xp=xp),
+            PoolingLayer(2, 2, "max", False, xp=xp),
+            GlobalAveragePoolingLayer(xp=xp),
+            FullyConnectedLayer(128, 64, xp=xp), ReLULayer(xp=xp),
+            FullyConnectedLayer(64, n_classes, xp=xp),
+        ]
     return FastConvNet(layers, n_classes=n_classes, device=device)

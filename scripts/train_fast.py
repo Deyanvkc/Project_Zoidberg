@@ -39,14 +39,15 @@ ProgressCallback = Callable[[str, int, int], None]
 LogCallback = Callable[[str], None]
 
 
-def _build_streaming_dataset(root, image_size, n_classes, augment, balance, seed):
-    label_mode = "trinary" if n_classes == 3 else "binary"
+def _build_streaming_dataset(root, image_size, label_mode, augment, balance, seed):
+    n_classes = 3 if label_mode == "trinary" else 2
     return PneumoniaDataset(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
         n_classes=n_classes,
         label_mode=label_mode,
+        subset="pneumonia_only" if label_mode == "subtype" else "all",
         augmentations=(["rotation", "contrast"] if augment else []),
         balance_strategy=balance,
         seed=seed,
@@ -154,7 +155,7 @@ def _load_split(
             progress_callback(Path(root).name, count, count)
         return d["X"], d["y"]
 
-    X, y = _decode_split(root, image_size, n_classes, limit, augment, balance, seed, progress_callback)
+    X, y = _decode_split(root, image_size, label_mode, limit, augment, balance, seed, progress_callback)
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, X=X, y=y)
     print(f"[cache] écrit {cache.name} ({X.nbytes // 1_000_000} Mo) — runs suivants instantanés")
@@ -170,6 +171,7 @@ def main(argv=None):
     p.add_argument("--learning-rate", type=float, default=0.01)
     p.add_argument("--image-size", type=int, default=64)
     p.add_argument("--n-classes", type=int, choices=[2, 3], default=2)
+    p.add_argument("--architecture", choices=["compact", "deep"], default="compact")
     p.add_argument("--device", choices=["cpu", "gpu"], default="cpu")
     p.add_argument("--augment", action="store_true")
     p.add_argument("--balance", choices=["oversample", "undersample"], default=None)
@@ -188,18 +190,24 @@ def main(argv=None):
     if data is None:
         raise FileNotFoundError("Dataset absent — voir docs/INSTALL.md")
 
-    print(f"[setup] device={args.device} image_size={args.image_size} "
+    print(f"[setup] device={args.device} architecture={args.architecture} image_size={args.image_size} "
           f"epochs={args.epochs} batch={args.batch_size} lr={args.learning_rate}")
     use_cache = not args.no_cache
+    label_mode = "trinary" if args.n_classes == 3 else "binary"
     print("[load] train ...")
-    Xtr, ytr = _load_split(data / "train", args.image_size, args.n_classes,
+    Xtr, ytr = _load_split(data / "train", args.image_size, label_mode,
                            args.train_limit, args.augment, args.balance, args.seed, use_cache)
     print("[load] test ...")
-    Xte, yte = _load_split(data / "test", args.image_size, args.n_classes,
+    Xte, yte = _load_split(data / "test", args.image_size, label_mode,
                            args.test_limit, False, None, args.seed, use_cache)
     print(f"[data] train={Xtr.shape} test={Xte.shape}")
 
-    net = build_fast_pneumonia_net(args.image_size, args.n_classes, device=args.device)
+    net = build_fast_pneumonia_net(
+        args.image_size,
+        args.n_classes,
+        device=args.device,
+        architecture=args.architecture,
+    )
 
     def on_epoch_end(epoch, loss, lr):
         proba = net.predict_proba(Xte)

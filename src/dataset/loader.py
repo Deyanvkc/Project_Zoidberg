@@ -51,7 +51,7 @@ from src.dataset.balancing import oversample_minority, undersample_majority
 
 
 OutputFormat = Literal["flat", "tensor3d"]
-LabelMode = Literal["binary", "subtype", "trinary"]
+LabelMode = Literal["binary", "normal_virus", "normal_bacteria", "subtype", "trinary"]
 SubsetMode = Literal["all", "pneumonia_only"]
 BalanceStrategy = Literal["oversample", "undersample", "class_weight"] | None
 ProgressCallback = Callable[[int, int, Path, int], None]
@@ -78,6 +78,8 @@ class PneumoniaDataset:
             (filtre les NORMAL — utile pour l'étage 2 d'un classifieur hiérarchique).
         label_mode:
             - ``"binary"``  : 0=NORMAL, 1=PNEUMONIA
+            - ``"normal_virus"`` : 0=NORMAL, 1=VIRUS
+            - ``"normal_bacteria"`` : 0=NORMAL, 1=BACTERIA
             - ``"subtype"`` : 0=VIRUS, 1=BACTERIA (impose subset="pneumonia_only")
             - ``"trinary"`` : 0=NORMAL, 1=VIRUS, 2=BACTERIA (impose n_classes=3)
         cache: si True, garde en RAM les images préchargées (gain x10 si re-utilisée).
@@ -189,19 +191,54 @@ class PneumoniaDataset:
         skipped_unknown_subtype = 0
         normal_dir = self.root / "NORMAL"
         pneumonia_dir = self.root / "PNEUMONIA"
+        virus_dir = self.root / "VIRUS"
+        bacteria_dir = self.root / "BACTERIA"
 
         # NORMAL
         if self.subset == "all" and self.label_mode != "subtype":
             for p in self._list_images(normal_dir):
-                if self.label_mode == "binary":
+                if self.label_mode in {"binary", "normal_virus", "normal_bacteria"}:
                     index.append((p, 0))
                 elif self.label_mode == "trinary":
                     index.append((p, 0))  # NORMAL = 0
 
-        # PNEUMONIA
+        # Prepared datasets may already expose subtype folders.
+        if self.label_mode == "binary":
+            for p in self._list_images(virus_dir) + self._list_images(bacteria_dir):
+                index.append((p, 1))
+        elif self.label_mode == "normal_virus":
+            for p in self._list_images(virus_dir):
+                index.append((p, 1))
+        elif self.label_mode == "normal_bacteria":
+            for p in self._list_images(bacteria_dir):
+                index.append((p, 1))
+        elif self.label_mode == "subtype":
+            for p in self._list_images(virus_dir):
+                index.append((p, 0))
+            for p in self._list_images(bacteria_dir):
+                index.append((p, 1))
+        elif self.label_mode == "trinary":
+            for p in self._list_images(virus_dir):
+                index.append((p, 1))
+            for p in self._list_images(bacteria_dir):
+                index.append((p, 2))
+
+        # Raw Kaggle shape: PNEUMONIA folder with subtype in filename.
         for p in self._list_images(pneumonia_dir):
             if self.label_mode == "binary":
                 index.append((p, 1))
+            elif self.label_mode == "normal_virus":
+                sub = self._detect_subtype(p.name)
+                if sub == 0:
+                    index.append((p, 1))
+                elif sub < 0:
+                    skipped_unknown_subtype += 1
+            elif self.label_mode == "normal_bacteria":
+                sub = self._detect_subtype(p.name)
+                if sub == 1:
+                    index.append((p, 1))
+                elif sub < 0:
+                    skipped_unknown_subtype += 1
             elif self.label_mode == "subtype":
                 sub = self._detect_subtype(p.name)
                 if sub >= 0:

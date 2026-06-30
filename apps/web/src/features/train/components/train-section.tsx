@@ -29,7 +29,7 @@ import { useTrainingEvents } from "@/features/train/hooks/use-training-events";
 import { TrainingCurvesChart } from "@/features/train/components/training-curves-chart";
 import { getModelBlueprint, getPreparedDatasets } from "@/features/data/lib/data-api";
 import { fetchCheckpoints } from "@/features/checkpoints/lib/checkpoints-api";
-import type { ModelBlueprint, PreparedDataset } from "@/shared/lib/types";
+import type { ModelBlueprint, PneumoniaLabelMode, PreparedDataset } from "@/shared/lib/types";
 
 const emptyState: TrainState = {
     status: "idle",
@@ -68,6 +68,7 @@ const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     backend: "numpy",
     dataset: "pneumonia",
     algorithm: "custom_cnn",
+    cnn_architecture: "compact",
     mlp_hidden_size: 32,
     epochs: 2,
     learning_rate: 0.001,
@@ -85,15 +86,28 @@ const defaultForm: Omit<StartTrainingPayload, "save_base_path"> = {
     pneumonia_balance: "none",
     pneumonia_image_size: 64,
     pneumonia_label_mode: "binary",
+    cnn_decision_threshold_enabled: false,
+    cnn_decision_threshold: 0.5,
     prepared_dataset_id: null,
 };
 
 function loadForm(): Omit<StartTrainingPayload, "save_base_path"> {
     try {
         const raw = localStorage.getItem(FORM_STORAGE_KEY);
-        if (raw) return { ...defaultForm, ...JSON.parse(raw) };
+        if (raw) return normalizeForm({ ...defaultForm, ...JSON.parse(raw) });
     } catch { /* ignore parse errors */ }
     return defaultForm;
+}
+
+function normalizeForm(form: Omit<StartTrainingPayload, "save_base_path">): Omit<StartTrainingPayload, "save_base_path"> {
+    const cnnArchitecture = form.cnn_architecture === "deep" ? "deep" : "compact";
+    return {
+        ...form,
+        algorithm: form.algorithm === "cnn" ? "custom_cnn" : form.algorithm,
+        cnn_architecture: cnnArchitecture,
+        cnn_decision_threshold_enabled: Boolean(form.cnn_decision_threshold_enabled),
+        cnn_decision_threshold: Math.max(0, Math.min(1, Number(form.cnn_decision_threshold ?? 0.5))),
+    };
 }
 
 export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps) {
@@ -109,7 +123,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
 
     const setForm: typeof setFormRaw = useCallback((updater) => {
         setFormRaw((prev) => {
-            const next = typeof updater === "function" ? updater(prev) : updater;
+            const next = normalizeForm(typeof updater === "function" ?updater(prev) : updater);
             try {
                 localStorage.setItem(FORM_STORAGE_KEY, JSON.stringify(next));
             } catch { /* ignore quota errors */ }
@@ -118,10 +132,13 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
     }, []);
 
     const running = state.status === "running";
+    const isCustomCnn = form.algorithm === "custom_cnn" || form.algorithm === "cnn";
     const selectedPrepared = useMemo(
         () => preparedDatasets.find((item) => item.id === form.prepared_dataset_id) ?? null,
         [preparedDatasets, form.prepared_dataset_id],
     );
+    const effectiveLabelMode = selectedPrepared?.label_mode ?? form.pneumonia_label_mode;
+    const canUseDecisionThreshold = form.dataset === "pneumonia" && isCustomCnn && effectiveLabelMode !== "trinary";
     const modelPathParts = useMemo(() => splitModelPath(modelPath), [modelPath]);
     const errorLogs = useMemo(
         () => state.logs.filter((line) => line.startsWith("[error]") || line.startsWith("[trace]")),
@@ -133,7 +150,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             const snapshot = await getTrainingState();
             setState(snapshot);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de charger l'état de l'entraînement.");
+            setError(cause instanceof Error ?cause.message : "Impossible de charger l'état de l'entraînement.");
         }
     }, []);
 
@@ -216,12 +233,12 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             }
             
             const response = await startTraining({
-                ...form,
-                save_base_path: finalModelPath,
-            });
+                    ...normalizeForm(form),
+                    save_base_path: finalModelPath,
+                });
             setState(response.state);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de lancer l'entraînement.");
+            setError(cause instanceof Error ?cause.message : "Impossible de lancer l'entraînement.");
         }
     };
 
@@ -231,7 +248,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             const response = await pauseTraining();
             setState(response.state);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de mettre l'entraînement en pause.");
+            setError(cause instanceof Error ?cause.message : "Impossible de mettre l'entraînement en pause.");
         }
     };
 
@@ -241,7 +258,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             const response = await stopTraining();
             setState(response.state);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible d'arrêter l'entraînement.");
+            setError(cause instanceof Error ?cause.message : "Impossible d'arrêter l'entraînement.");
         }
     };
 
@@ -255,16 +272,16 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                     finalModelPath = `${modelPath}_${safeName}`;
                 }
             }
-            const response = await saveTrainingPreset(presetName, { ...form, save_base_path: finalModelPath });
+            const response = await saveTrainingPreset(presetName, { ...normalizeForm(form), save_base_path: finalModelPath });
             setPresets((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)]);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de sauvegarder le preset.");
+            setError(cause instanceof Error ?cause.message : "Impossible de sauvegarder le preset.");
         }
     };
 
     const handleLoadPreset = (preset: TrainingPreset) => {
         const { save_base_path, ...settings } = preset.settings as StartTrainingPayload;
-        setForm((prev) => ({ ...prev, ...settings }));
+        setForm((prev) => normalizeForm({ ...prev, ...settings }));
         if (save_base_path) onModelPathChange(save_base_path);
         setPresetName(preset.name);
     };
@@ -280,10 +297,10 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
         setError(null);
         try {
             const response = await saveTrainingPreset(nextName, preset.settings, preset.id);
-            setPresets((items) => items.map((item) => item.id === preset.id ? response.item : item));
+            setPresets((items) => items.map((item) => item.id === preset.id ?response.item : item));
             if (presetName === preset.name) setPresetName(nextName);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de renommer le preset.");
+            setError(cause instanceof Error ?cause.message : "Impossible de renommer le preset.");
         }
     };
 
@@ -302,10 +319,10 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                     <Activity className="h-4 w-4" />
-                    Entraînement
+                    Entra?nement
                 </CardTitle>
                 <CardDescription>
-                    Configure le jeu de données et les hyperparamètres, puis suis la progression en direct.
+                    Configure le jeu de données et les hyperparamêtres, puis suis la progression en direct.
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -315,7 +332,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             value={form.algorithm}
                             disabled={form.resume_from_disk}
                             options={[
-                                { value: "custom_cnn", label: "CNN (Réseau Convolutif)" },
+                                { value: "custom_cnn", label: "CNN (R?seau Convolutif)" },
                                 { value: "mlp", label: "MLP (Perceptron Multicouche)" },
                                 { value: "baseline", label: "Baseline (Régression)" },
                             ]}
@@ -344,6 +361,19 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numpy" | "numba" | "gpu" }))}
                         />
                     </Field>
+                    {isCustomCnn && (
+                        <Field label="Architecture CNN" hint="Compact = architecture actuelle. Deep = plus de couches convolutionnelles avant chaque pooling, sans ajouter de nouveaux types de couches.">
+                            <Select
+                                value={form.cnn_architecture}
+                                disabled={form.resume_from_disk}
+                                options={[
+                                    { value: "compact", label: "Compact (actuelle)" },
+                                    { value: "deep", label: "Deep (plus de convolutions)" },
+                                ]}
+                                onChange={(event) => setForm((prev) => ({ ...prev, cnn_architecture: event.target.value as "compact" | "deep" }))}
+                            />
+                        </Field>
+                    )}
                     <Field label="Époques" hint="Nombre de passages complets sur le jeu d'entraînement. Trop peu : sous-apprentissage. Trop : risque de surapprentissage.">
                         <Input
                             type="number"
@@ -352,7 +382,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, epochs: Number(event.target.value) || 1 }))}
                         />
                     </Field>
-                    <Field label="Taux d'apprentissage" hint="Taille du pas de mise à jour. Trop haut : divergence. Trop bas : entraînement lent.">
+                    <Field label="Taux d'apprentissage" hint="Taille du pas de mise ? jour. Trop haut : divergence. Trop bas : entraînement lent.">
                         <Input
                             type="number"
                             step="0.0001"
@@ -360,7 +390,15 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, learning_rate: Number(event.target.value) || 0.01 }))}
                         />
                     </Field>
-                    <Field label="Échantillons d'entraînement (0=tout)" hint="Limite le nombre d'images d'entraînement. Utile pour une démonstration rapide.">
+                    <Field label="Décroissance du taux d'apprentissage" hint="Multiplicateur appliqué à chaque époque : lr = lr0 x décroissance^époque. 1.0 désactive la décroissance. Des valeurs comme 0.95 ou 0.99 réduisent progressivement le pas d'apprentissage.">
+                        <Input
+                            type="number"
+                            step="0.01"
+                            value={form.lr_decay}
+                            onChange={(event) => setForm((prev) => ({ ...prev, lr_decay: Number(event.target.value) || 1 }))}
+                        />
+                    </Field>
+                    <Field label="Échantillons d'entraînement (0=tout)" hint="Limite le nombre d'images d'entraînement. Utile pour une d?monstration rapide.">
                         <Input
                             type="number"
                             min={0}
@@ -368,7 +406,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, train_limit: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    <Field label="Échantillons test (0=tout)" hint="Nombre d'images utilisées pour mesurer l'accuracy après chaque époque.">
+                    <Field label="Échantillons test (0=tout)" hint="Nombre d'images utilis?es pour mesurer l'accuracy apr?s chaque Époque.">
                         <Input
                             type="number"
                             min={0}
@@ -388,7 +426,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             />
                         </Field>
                     )}
-                    <Field label="Sauvegarde checkpoint tous les X époques" hint="Permet d'enregistrer le modèle à intervalles réguliers (ex: 5 = sauvegarde à la 5e, 10e, 15e époque). Laisse à 0 pour désactiver. Utile pour reprendre l'entraînement si ça plante.">
+                    <Field label="Sauvegarde checkpoint tous les X Époques" hint="Permet d'enregistrer le modèle ? intervalles r?guliers (ex: 5 = sauvegarde ? la 5e, 10e, 15e Époque). Laisse ? 0 pour d?sactiver. Utile pour reprendre l'entraînement si ?a plante.">
                         <Input
                             type="number"
                             min={0}
@@ -396,9 +434,9 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             onChange={(event) => setForm((prev) => ({ ...prev, checkpoint_every: Number(event.target.value) || 0 }))}
                         />
                     </Field>
-                    {form.algorithm === "custom_cnn" && (
+                    {isCustomCnn && (
                         <>
-                            <Field label="Patience d'arrêt anticipé" hint="Arrête automatiquement si la perte ne s'améliore plus. 0 = désactivé.">
+                            <Field label="Patience d'arr?t anticip?" hint="Arr?te automatiquement si la perte ne s'am?liore plus. 0 = d?sactiv?.">
                                 <Input
                                     type="number"
                                     min={0}
@@ -406,7 +444,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                     onChange={(event) => setForm((prev) => ({ ...prev, early_stop_patience: Number(event.target.value) || 0 }))}
                                 />
                             </Field>
-                            <Field label="Patience de réduction LR" hint="Réduit le taux d'apprentissage si la perte ne s'améliore plus pendant ce nombre d'époques. 0 désactive ce mécanisme. Valeur typique : 3 à 5 époques.">
+                            <Field label="Patience de r?duction LR" hint="R?duit le taux d'apprentissage si la perte ne s'am?liore plus pendant ce nombre d'Époques. 0 d?sactive ce m?canisme. Valeur typique : 3 ? 5 Époques.">
                                 <Input
                                     type="number"
                                     min={0}
@@ -414,7 +452,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                     onChange={(event) => setForm((prev) => ({ ...prev, lr_reduce_patience: Number(event.target.value) || 0 }))}
                                 />
                             </Field>
-                            <Field label="Facteur de réduction LR" hint="Multiplicateur appliqué au taux d'apprentissage quand un plateau est détecté. Par exemple, 0.5 divise le taux d'apprentissage par deux. La valeur doit rester entre 0 et 1.">
+                            <Field label="Facteur de r?duction LR" hint="Multiplicateur appliqu? au taux d'apprentissage quand un plateau est d?tect?. Par exemple, 0.5 divise le taux d'apprentissage par deux. La valeur doit rester entre 0 et 1.">
                                 <Input
                                     type="number"
                                     step="0.05"
@@ -426,7 +464,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                             </Field>
                         </>
                     )}
-                    <Field label="Taille de batch (1 = SGD)" hint="Nombre d'images par mise à jour. Un batch plus grand stabilise le gradient.">
+                    <Field label="Taille de batch (1 = SGD)" hint="Nombre d'images par mise ? jour. Un batch plus grand stabilise le gradient.">
                         <Input
                             type="number"
                             min={1}
@@ -439,10 +477,10 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                 {form.dataset === "pneumonia" && (
                     <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
                         <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-primary">
-                            Paramètres pneumonia
+                            Paramêtres pneumonia
                         </h3>
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                            <Field label="Taille d'image (px)" hint="Taille cible des images carrées. 64 est le compromis vitesse/détail historique. Augmenter à 96 ou 128 capture plus de détails au prix d'un coût plus élevé.">
+                            <Field label="Taille d'image (px)" hint="Taille cible des images carr?es. 64 est le compromis vitesse/d?tail historique. Augmenter ? 96 ou 128 capture plus de d?tails au prix d'un coût plus ?lev?.">
                                 <Input
                                     type="number"
                                     min={24}
@@ -452,7 +490,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                     onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_image_size: Number(event.target.value) || 64 }))}
                                 />
                             </Field>
-                            <Field label="Stratégie d'équilibrage" hint="Le jeu d'entraînement contient environ 74 % de PNEUMONIA. oversample duplique la classe minoritaire, undersample réduit la majoritaire, class_weight pondère la perte.">
+                            <Field label="Stratégie d'Équilibrage" hint="Le jeu d'entraînement contient environ 74 % de PNEUMONIA. oversample duplique la classe minoritaire, undersample réduit la majoritaire, class_weight pondère la perte.">
                                 <Select
                                     value={selectedPrepared?.balance ?? form.pneumonia_balance}
                                     disabled={selectedPrepared != null}
@@ -469,26 +507,44 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                 <label className="flex items-center gap-2 px-3 py-2 text-sm">
                                     <input
                                         type="checkbox"
-                                        checked={selectedPrepared ? selectedPrepared.mutations.some((mutation) => mutation.enabled) : form.pneumonia_augment}
+                                        checked={selectedPrepared ?selectedPrepared.mutations.some((mutation) => mutation.enabled) : form.pneumonia_augment}
                                         disabled={selectedPrepared != null}
                                         onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_augment: event.target.checked }))}
                                     />
-                                    Activée
+                                    Activ?e
                                 </label>
                             </Field>
-                            <Field label="Classes / Classification" hint="Le mode 'Bactérie vs Virus' limite l'entraînement à la distinction des sous-types de pneumonie.">
+                            <Field label="Classes / Classification" hint="Le mode 'Bact?rie vs Virus' limite l'entraînement ? la distinction des sous-types de pneumonie.">
                                 <Select
-                                    value={selectedPrepared?.label_mode ?? form.pneumonia_label_mode}
+                                    value={effectiveLabelMode}
                                     disabled={selectedPrepared != null}
-                                    options={[
-                                        { value: "binary", label: "NORMAL vs PNEUMONIA" },
-                                        { value: "subtype", label: "BACTERIA vs VIRUS" },
-                                        { value: "trinary", label: "NORMAL vs VIRUS vs BACTÉRIE" },
-                                    ]}
-                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_label_mode: event.target.value as any }))}
+                                    options={labelModeOptions()}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, pneumonia_label_mode: event.target.value as PneumoniaLabelMode }))}
                                 />
                             </Field>
-                            <Field label="Préparation sauvegardée" hint="Configuration sauvegardée dans la page Données. Elle peut remplacer taille, classes, équilibrage et mutations.">
+                            <Field label="Seuil CNN" hint="Option de décision pour les classifications binaires. Si activée, la classe positive est choisie quand sa probabilité softmax atteint ce seuil. L'entraînement reste en softmax/cross-entropy.">
+                                <label className="flex items-center gap-2 px-3 py-2 text-sm">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.cnn_decision_threshold_enabled && canUseDecisionThreshold}
+                                        disabled={!canUseDecisionThreshold}
+                                        onChange={(event) => setForm((prev) => ({ ...prev, cnn_decision_threshold_enabled: event.target.checked }))}
+                                    />
+                                    Activé
+                                </label>
+                            </Field>
+                            <Field label="Valeur du seuil" hint="Exemple : 0.40 favorise le rappel de la classe positive ; 0.70 favorise la précision. Disponible seulement en binaire.">
+                                <Input
+                                    type="number"
+                                    min={0}
+                                    max={1}
+                                    step="0.01"
+                                    value={form.cnn_decision_threshold}
+                                    disabled={!canUseDecisionThreshold || !form.cnn_decision_threshold_enabled}
+                                    onChange={(event) => setForm((prev) => ({ ...prev, cnn_decision_threshold: Number(event.target.value) || 0.5 }))}
+                                />
+                            </Field>
+                            <Field label="Préparation sauvegardée" hint="Configuration sauvegardée dans la page Données. Elle peut remplacer taille, classes, Équilibrage et mutations.">
                                 <Select
                                     value={form.prepared_dataset_id ?? ""}
                                     options={[
@@ -507,75 +563,45 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                     </div>
                 )}
 
-                {selectedPrepared ? <PreparedDatasetSummary item={selectedPrepared} /> : null}
+                {selectedPrepared ?<PreparedDatasetSummary item={selectedPrepared} /> : null}
 
-                {blueprint ? <ModelBlueprintCard blueprint={blueprint} /> : null}
+                {blueprint ?<ModelBlueprintCard blueprint={blueprint} /> : null}
 
-                <ModelPathControls
-                    modelPath={modelPath}
-                    modelPathParts={modelPathParts}
-                    checkpoints={checkpointItems}
-                    onModelPathChange={onModelPathChange}
-                />
+                <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.9fr)_minmax(420px,1.1fr)]">
+                    <ModelPathControls
+                        modelPath={modelPath}
+                        modelPathParts={modelPathParts}
+                        checkpoints={checkpointItems}
+                        onModelPathChange={onModelPathChange}
+                    />
 
-                <TrainingPresetPanel
-                    presets={presets}
-                    presetName={presetName}
-                    onPresetNameChange={setPresetName}
-                    onSave={() => void handleSavePreset()}
-                    onLoad={handleLoadPreset}
-                    onRename={(preset) => void handleRenamePreset(preset)}
-                    onDelete={(id) => void handleDeletePreset(id)}
-                />
-
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button onClick={handleStart} size="lg">
-                        <Play className="h-4 w-4" />
-                        {state.status === "paused" ? "Reprendre l'entraînement" : "Lancer l'entraînement"}
-                    </Button>
-                    <Button onClick={handlePause} variant="secondary" disabled={!running}>
-                        <Pause className="h-4 w-4" />
-                        Pause
-                    </Button>
-                    <Button onClick={handleStop} variant="destructive" disabled={!running}>
-                        <SquareTerminal className="h-4 w-4" />
-                        Arrêter et sauvegarder
-                    </Button>
-                    <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                        <input
-                            type="checkbox"
-                            checked={form.shuffle}
-                            onChange={(event) => setForm((prev) => ({ ...prev, shuffle: event.target.checked }))}
-                        />
-                        Mélanger à chaque époque
-                    </label>
-                    <label className="ml-auto inline-flex items-center gap-2 text-sm text-muted-foreground">
-                        <input
-                            type="checkbox"
-                            checked={form.resume_from_disk}
-                            onChange={(event) => setForm((prev) => ({ ...prev, resume_from_disk: event.target.checked }))}
-                        />
-                        Reprendre depuis le checkpoint disque
-                    </label>
+                    <TrainingPresetPanel
+                        presets={presets}
+                        presetName={presetName}
+                        onPresetNameChange={setPresetName}
+                        onSave={() => void handleSavePreset()}
+                        onLoad={handleLoadPreset}
+                        onRename={(preset) => void handleRenamePreset(preset)}
+                        onDelete={(id) => void handleDeletePreset(id)}
+                    />
                 </div>
 
-                <div className="space-y-3 rounded-md border border-border p-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={statusBadgeVariant}>{trainingStatusLabel(state.status)}</Badge>
-                        <span className="text-sm text-muted-foreground">{state.message}</span>
-                    </div>
-                    <Progress value={state.progress_pct} />
-                    <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-4">
-                        <p>Époque : {state.current_epoch}/{state.total_epochs || "-"}</p>
-                        <p>Étape : {state.current_step || 0}</p>
-                        <p>Perte : {state.current_loss?.toFixed(4) ?? "-"}</p>
-                        <p>Vitesse : {state.current_speed != null ? `${state.current_speed.toFixed(1)} img/s` : "-"}</p>
-                    </div>
-                </div>
+                <TrainingControlStrip
+                    state={state}
+                    running={running}
+                    statusBadgeVariant={statusBadgeVariant}
+                    shuffle={form.shuffle}
+                    resumeFromDisk={form.resume_from_disk}
+                    onStart={() => void handleStart()}
+                    onPause={() => void handlePause()}
+                    onStop={() => void handleStop()}
+                    onShuffleChange={(checked) => setForm((prev) => ({ ...prev, shuffle: checked }))}
+                    onResumeFromDiskChange={(checked) => setForm((prev) => ({ ...prev, resume_from_disk: checked }))}
+                />
 
                 <StepTimeline steps={state.steps ?? []} />
 
-                {state.sample_images && state.sample_images.length > 0 ? (
+                {state.sample_images && state.sample_images.length > 0 ?(
                     <TrainingSamples samples={state.sample_images} />
                 ) : null}
 
@@ -592,14 +618,14 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                 />
 
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <MetricList title="Perte par époque" items={state.epoch_losses.map((value) => value.toFixed(4))} />
+                    <MetricList title="Perte par Époque" items={state.epoch_losses.map((value) => value.toFixed(4))} />
                     <MetricList
-                        title="Exactitude par époque"
+                        title="Exactitude par Époque"
                         items={state.epoch_accuracies.map((value) => `${(value * 100).toFixed(2)}%`)}
                     />
                 </div>
 
-                {errorLogs.length > 0 ? <ErrorTracePanel logs={errorLogs} /> : null}
+                {errorLogs.length > 0 ?<ErrorTracePanel logs={errorLogs} /> : null}
 
                 <LiveLogs logs={state.logs} />
 
@@ -609,7 +635,7 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                     onDelete={(id) => void handleDeleteResult(id)}
                 />
 
-                {error ? (
+                {error ?(
                     <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">
                         {error}
                     </div>
@@ -617,10 +643,89 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
 
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Save className="h-3.5 w-3.5" />
-                    Les checkpoints sont sauvegardés dans <code>{modelPath}.json</code> et <code>{modelPath}_session.json</code>
+                    Les checkpoints sont sauvegard?s dans <code>{modelPath}.json</code> et <code>{modelPath}_session.json</code>
                 </div>
             </CardContent>
         </Card>
+    );
+}
+
+function TrainingControlStrip({
+    state,
+    running,
+    statusBadgeVariant,
+    shuffle,
+    resumeFromDisk,
+    onStart,
+    onPause,
+    onStop,
+    onShuffleChange,
+    onResumeFromDiskChange,
+}: {
+    state: TrainState;
+    running: boolean;
+    statusBadgeVariant: "default" | "secondary" | "success" | "warning" | "error";
+    shuffle: boolean;
+    resumeFromDisk: boolean;
+    onStart: () => void;
+    onPause: () => void;
+    onStop: () => void;
+    onShuffleChange: (checked: boolean) => void;
+    onResumeFromDiskChange: (checked: boolean) => void;
+}) {
+    return (
+        <div className="rounded-md border border-border bg-card p-3">
+            <div className="grid gap-3 xl:grid-cols-[auto_minmax(280px,1fr)_auto] xl:items-center">
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button onClick={onStart}>
+                        <Play className="h-4 w-4" />
+                        {state.status === "paused" ? "Reprendre" : "Lancer"}
+                    </Button>
+                    <Button onClick={onPause} variant="secondary" disabled={!running}>
+                        <Pause className="h-4 w-4" />
+                        Pause
+                    </Button>
+                    <Button onClick={onStop} variant="destructive" disabled={!running}>
+                        <SquareTerminal className="h-4 w-4" />
+                        Arrêter et sauvegarder
+                    </Button>
+                </div>
+
+                <div className="min-w-0 space-y-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <Badge variant={statusBadgeVariant}>{trainingStatusLabel(state.status)}</Badge>
+                        <span className="min-w-0 truncate text-sm text-muted-foreground">{state.message}</span>
+                        <span className="ml-auto font-mono text-xs text-muted-foreground">{Math.round(state.progress_pct || 0)}%</span>
+                    </div>
+                    <Progress value={state.progress_pct} />
+                    <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-4">
+                        <p><span className="font-medium text-foreground">Époque</span> {state.current_epoch}/{state.total_epochs || "-"}</p>
+                        <p><span className="font-medium text-foreground">Étape</span> {state.current_step || 0}</p>
+                        <p><span className="font-medium text-foreground">Perte</span> {state.current_loss?.toFixed(4) ?? "-"}</p>
+                        <p><span className="font-medium text-foreground">Vitesse</span> {state.current_speed != null ? `${state.current_speed.toFixed(1)} img/s` : "-"}</p>
+                    </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 xl:justify-end">
+                    <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                            type="checkbox"
+                            checked={shuffle}
+                            onChange={(event) => onShuffleChange(event.target.checked)}
+                        />
+                        Mélanger à chaque époque
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                            type="checkbox"
+                            checked={resumeFromDisk}
+                            onChange={(event) => onResumeFromDiskChange(event.target.checked)}
+                        />
+                        Reprendre depuis le checkpoint disque
+                    </label>
+                </div>
+            </div>
+        </div>
     );
 }
 
@@ -629,31 +734,35 @@ function StepTimeline({ steps }: { steps: ProgressStep[] }) {
     return (
         <div className="rounded-md border border-border p-4">
             <h4 className="mb-3 text-sm font-medium">Progression détaillée</h4>
-            <div className="grid gap-2">
+            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
                 {steps.map((step) => (
-                    <div key={step.id} className="flex gap-3 rounded-md border border-border/70 bg-background px-3 py-2">
-                        <StepIcon status={step.status} />
-                        <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-3">
-                                <p className="truncate text-sm font-medium">{step.label}</p>
-                                {step.progress_pct != null ? (
-                                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                                        {Math.round(step.progress_pct)}%
-                                    </span>
-                                ) : null}
+                    <div key={step.id} className="grid min-h-28 gap-2 rounded-md border border-border/70 bg-background px-3 py-2">
+                        <div className="flex min-w-0 items-start gap-2">
+                            <StepIcon status={step.status} />
+                            <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="truncate text-sm font-medium">{step.label}</p>
+                                    {step.progress_pct != null ? (
+                                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                                            {Math.round(step.progress_pct)}%
+                                        </span>
+                                    ) : null}
+                                </div>
+                                <p className={`${step.status === "error" ? "whitespace-pre-wrap break-words" : "line-clamp-2"} text-xs text-muted-foreground`}>
+                                    {step.detail ?? statusLabel(step.status)}
+                                </p>
                             </div>
-                            <p className={`${step.status === "error" ? "whitespace-pre-wrap break-words" : "truncate"} text-xs text-muted-foreground`}>
-                                {step.detail ?? statusLabel(step.status)}
-                            </p>
-                            {step.progress_pct != null ? (
-                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                        </div>
+                        {step.progress_pct != null ? (
+                            <div className="self-end">
+                                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                                     <div
                                         className="h-full rounded-full bg-primary transition-all"
                                         style={{ width: `${Math.max(0, Math.min(100, step.progress_pct))}%` }}
                                     />
                                 </div>
-                            ) : null}
-                        </div>
+                            </div>
+                        ) : null}
                     </div>
                 ))}
             </div>
@@ -740,14 +849,14 @@ function PreparedDatasetSummary({ item }: { item: PreparedDataset }) {
                 <Badge variant="secondary">{item.status ?? "ready"}</Badge>
             </div>
             <p className="mt-1 text-muted-foreground">
-                Taille {String(item.resize.target_size ?? "-")}px · Mode {item.label_mode} · équilibre {item.balance} · mutations {mutations.length ? mutations.join(", ") : "aucune"}
+                Taille {String(item.resize.target_size ?? "-")}px · Mode {item.label_mode} · équilibre {item.balance} · mutations {mutations.length ?mutations.join(", ") : "aucune"}
             </p>
-            {item.process_stats ? (
+            {item.process_stats ?(
                 <p className="mt-1 text-muted-foreground">
-                    Images traitees : {item.process_stats.processed_images ?? 0} originales + {item.process_stats.augmented_images ?? 0} augmentees
+                    Images traitées : {item.process_stats.processed_images ?? 0} originales + {item.process_stats.augmented_images ?? 0} augmentées
                 </p>
             ) : null}
-            {item.dataset_path ? <p className="mt-1 font-mono text-xs text-muted-foreground">{item.dataset_path}</p> : null}
+            {item.dataset_path ?<p className="mt-1 font-mono text-xs text-muted-foreground">{item.dataset_path}</p> : null}
         </div>
     );
 }
@@ -772,7 +881,7 @@ function TrainingPresetPanel({
     return (
         <div className="grid gap-3 rounded-md border border-border p-4">
             <div className="flex flex-wrap items-end gap-2">
-                <Field label="Preset de réglages" hint="Sauvegarde les paramètres du formulaire séparément du modèle entraîné. Utile pour relancer plusieurs architectures avec la même configuration.">
+                <Field label="Preset de r?glages" hint="Sauvegarde les paramêtres du formulaire séparément du modèle entra?n?. Utile pour relancer plusieurs architectures avec la m?me configuration.">
                     <Input value={presetName} onChange={(event) => onPresetNameChange(event.target.value)} />
                 </Field>
                 <Button type="button" variant="secondary" onClick={onSave}>
@@ -780,13 +889,13 @@ function TrainingPresetPanel({
                     Sauvegarder le preset
                 </Button>
             </div>
-            {presets.length > 0 ? (
+            {presets.length > 0 ?(
                 <div className="grid gap-2 md:grid-cols-2">
                     {presets.map((preset) => (
                         <div key={preset.id} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
                             <button type="button" className="min-w-0 text-left" onClick={() => onLoad(preset)}>
                                 <p className="truncate text-sm font-medium">{preset.name}</p>
-                                <p className="truncate font-mono text-xs text-muted-foreground">custom_cnn · {preset.settings.backend ?? "-"}</p>
+                                <p className="truncate font-mono text-xs text-muted-foreground">custom_cnn · {String(preset.settings.backend ?? "-")}</p>
                             </button>
                             <div className="flex shrink-0 gap-2">
                                 <Button type="button" variant="outline" size="sm" onClick={() => onRename(preset)} aria-label="Renommer">
@@ -821,7 +930,7 @@ function TrainingResultsPanel({
                     Actualiser
                 </Button>
             </div>
-            {results.length === 0 ? (
+            {results.length === 0 ?(
                 <p className="text-sm text-muted-foreground">Aucun resultat enregistre pour le moment.</p>
             ) : (
                 <div className="overflow-x-auto">
@@ -831,6 +940,7 @@ function TrainingResultsPanel({
                                 <th className="px-2 py-2">Architecture</th>
                                 <th className="px-2 py-2">Backend</th>
                                 <th className="px-2 py-2">Image</th>
+                                <th className="px-2 py-2">Seuil</th>
                                 <th className="px-2 py-2">Epochs</th>
                                 <th className="px-2 py-2">Best acc</th>
                                 <th className="px-2 py-2">Loss</th>
@@ -844,10 +954,11 @@ function TrainingResultsPanel({
                                 <tr key={result.id} className="border-t border-border">
                                     <td className="px-2 py-2 font-medium">{result.algorithm}</td>
                                     <td className="px-2 py-2">{result.backend ?? "-"}</td>
-                                    <td className="px-2 py-2">{result.image_size ? `${result.image_size}px` : "-"}</td>
+                                    <td className="px-2 py-2">{result.image_size ?`${result.image_size}px` : "-"}</td>
+                                    <td className="px-2 py-2">{formatDecisionThreshold(result)}</td>
                                     <td className="px-2 py-2">{result.epochs ?? "-"}</td>
-                                    <td className="px-2 py-2">{result.best_accuracy != null ? `${(result.best_accuracy * 100).toFixed(2)}%` : "-"}</td>
-                                    <td className="px-2 py-2">{result.final_loss != null ? result.final_loss.toFixed(4) : "-"}</td>
+                                    <td className="px-2 py-2">{result.best_accuracy != null ?`${(result.best_accuracy * 100).toFixed(2)}%` : "-"}</td>
+                                    <td className="px-2 py-2">{result.final_loss != null ?result.final_loss.toFixed(4) : "-"}</td>
                                     <td className="max-w-[220px] truncate px-2 py-2 font-mono text-xs text-muted-foreground">{result.save_path ?? "-"}</td>
                                     <td className="max-w-[260px] px-2 py-2 font-mono text-xs text-muted-foreground">
                                         <p className="truncate">stats: {result.stats_path ?? result.artifacts?.stats ?? "-"}</p>
@@ -882,13 +993,18 @@ function ModelPathControls({
     const updatePath = (dir: string, name: string) => {
         const cleanDir = dir.replace(/[\\/]+$/, "");
         const cleanName = name.replace(/\.json$/, "");
-        onModelPathChange(cleanDir ? `${cleanDir}/${cleanName}` : cleanName);
+        onModelPathChange(cleanDir ?`${cleanDir}/${cleanName}` : cleanName);
     };
 
     return (
         <div className="grid gap-3 rounded-md border border-border p-4">
-            <div className="grid gap-3 lg:grid-cols-3">
-                <Field label="Checkpoint existant" hint="Charge ou reprend un modèle déjà sauvegardé. La sélection remplit automatiquement le chemin actif.">
+            <div>
+                <h4 className="text-sm font-medium">Checkpoint et sortie</h4>
+                <p className="mt-1 text-xs text-muted-foreground">Sélectionne un modèle existant ou définis le chemin du prochain entraînement.</p>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+                <div className="md:col-span-2">
+                    <Field label="Checkpoint existant" hint="Charge ou reprend un modèle déjà sauvegardé. La sélection remplit automatiquement le chemin actif.">
                     <Select
                         value={`${modelPath}.json`}
                         options={[
@@ -897,7 +1013,8 @@ function ModelPathControls({
                         ]}
                         onChange={(event) => onModelPathChange(event.target.value.replace(/\.json$/, ""))}
                     />
-                </Field>
+                    </Field>
+                </div>
                 <Field label="Dossier de sauvegarde" hint="Dossier où écrire le checkpoint final et la session associée.">
                     <Input
                         value={modelPathParts.dir}
@@ -925,6 +1042,21 @@ function splitModelPath(path: string) {
     return { dir: parts.join("/"), name };
 }
 
+function formatDecisionThreshold(result: TrainingResult) {
+    if (!result.decision_threshold_enabled) return "off";
+    return result.decision_threshold != null ? Number(result.decision_threshold).toFixed(2) : "0.50";
+}
+
+function labelModeOptions(): Array<{ value: PneumoniaLabelMode; label: string }> {
+    return [
+        { value: "normal_virus", label: "NORMAL vs VIRUS" },
+        { value: "normal_bacteria", label: "NORMAL vs BACTERIA" },
+        { value: "subtype", label: "VIRUS vs BACTERIA" },
+        { value: "trinary", label: "NORMAL vs VIRUS vs BACTERIA" },
+        { value: "binary", label: "NORMAL vs PNEUMONIA" },
+    ];
+}
+
 function MetricList({ title, items }: { title: string; items: string[] }) {
     const containerRef = useRef<HTMLDivElement>(null);
     const stickToBottom = useRef(true);
@@ -949,7 +1081,7 @@ function MetricList({ title, items }: { title: string; items: string[] }) {
                 onScroll={handleScroll}
                 className="max-h-32 space-y-1 overflow-auto pr-1 font-mono text-xs text-muted-foreground"
             >
-                {items.length === 0 ? <p>Aucune donnée pour le moment.</p> : items.map((item, index) => <p key={`${title}-${index}`}>#{index + 1} {item}</p>)}
+                {items.length === 0 ?<p>Aucune donnée pour le moment.</p> : items.map((item, index) => <p key={`${title}-${index}`}>#{index + 1} {item}</p>)}
             </div>
         </div>
     );
@@ -962,7 +1094,7 @@ function ModelBlueprintCard({ blueprint }: { blueprint: ModelBlueprint }) {
                 <div>
                     <h4 className="text-sm font-medium">Structure du modèle</h4>
                     <p className="text-xs text-muted-foreground">
-                        {blueprint.algorithm.toUpperCase()} · entrée {blueprint.input_size}px · {blueprint.n_classes} classes · {blueprint.node_count} unités
+                        {blueprint.algorithm.toUpperCase()} ? entrée {blueprint.input_size}px ? {blueprint.n_classes} classes ? {blueprint.node_count} unit?s
                     </p>
                 </div>
                 <Badge variant="secondary">{blueprint.layers.length} blocs</Badge>
@@ -970,7 +1102,7 @@ function ModelBlueprintCard({ blueprint }: { blueprint: ModelBlueprint }) {
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
                 {blueprint.layers.map((layer, index) => (
                     <div key={index} className="rounded border border-border/70 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-                        {Object.entries(layer).map(([key, value]) => `${key}:${value}`).join(" · ")}
+                        {Object.entries(layer).map(([key, value]) => `${key}:${value}`).join(" ? ")}
                     </div>
                 ))}
             </div>
@@ -996,9 +1128,9 @@ function TrainingSamples({ samples }: { samples: { image: string; label: string 
                         <figcaption
                             className={`text-[10px] font-medium ${
                                 s.label === "NORMAL"
-                                    ? "text-emerald-600"
+                                    ?"text-emerald-600"
                                     : s.label === "VIRUS"
-                                        ? "text-amber-600"
+                                        ?"text-amber-600"
                                         : "text-rose-600"
                             }`}
                         >
@@ -1060,7 +1192,7 @@ function LiveLogs({ logs }: { logs: string[] }) {
                 className="min-h-64 max-h-64 overflow-y-auto rounded-md border border-input bg-background px-3 py-2 font-mono text-xs text-muted-foreground whitespace-pre-wrap"
             >
                 {logs.length === 0
-                    ? <span className="text-muted-foreground/50">Aucun log pour le moment.</span>
+                    ?<span className="text-muted-foreground/50">Aucun log pour le moment.</span>
                     : logs.map((line, i) => <div key={i}>{line}</div>)
                 }
             </div>

@@ -48,6 +48,9 @@ ProgressCallback = Callable[[str, int, int], None]
 
 # Specs par defaut adaptees a 64x64. La taille FC est calculee par
 # compute_fc_input_size — pas d'arithmetique manuelle a maintenir.
+DEFAULT_CNN_ARCHITECTURE = "compact"
+CNN_ARCHITECTURES = ("compact", "deep")
+
 DEFAULT_CONV_POOL_SPECS_64 = [
     {"type": "conv", "nb_filters": 16, "filter_size": 5},   # 64 -> 60
     {"type": "pool", "stride": 2},                           # 60 -> 30
@@ -59,19 +62,52 @@ DEFAULT_CONV_POOL_SPECS_64 = [
     {"type": "pool", "stride": 2},                           # 4 -> 2
 ]
 
+DEEP_CONV_POOL_SPECS_64 = [
+    {"type": "conv", "nb_filters": 32, "filter_size": 3},    # 64 -> 62
+    {"type": "conv", "nb_filters": 32, "filter_size": 3},    # 62 -> 60
+    {"type": "pool", "stride": 2},                           # 60 -> 30
+    {"type": "conv", "nb_filters": 64, "filter_size": 3},    # 30 -> 28
+    {"type": "conv", "nb_filters": 64, "filter_size": 3},    # 28 -> 26
+    {"type": "pool", "stride": 2},                           # 26 -> 13
+    {"type": "conv", "nb_filters": 128, "filter_size": 3},   # 13 -> 11
+    {"type": "conv", "nb_filters": 128, "filter_size": 3},   # 11 -> 9
+    {"type": "pool", "stride": 2},                           # 9 -> 4
+    {"type": "conv", "nb_filters": 256, "filter_size": 3},   # 4 -> 2
+]
 
-def validate_pneumonia_image_size(image_size: int) -> int:
+
+def normalize_cnn_architecture(architecture: str | None) -> str:
+    architecture = (architecture or DEFAULT_CNN_ARCHITECTURE).strip().lower()
+    if architecture not in CNN_ARCHITECTURES:
+        allowed = ", ".join(CNN_ARCHITECTURES)
+        raise ValueError(f"Architecture CNN inconnue: {architecture!r}. Valeurs: {allowed}.")
+    return architecture
+
+
+def get_pneumonia_conv_pool_specs(architecture: str | None = None) -> list[dict]:
+    architecture = normalize_cnn_architecture(architecture)
+    if architecture == "deep":
+        return DEEP_CONV_POOL_SPECS_64
+    return DEFAULT_CONV_POOL_SPECS_64
+
+
+def validate_pneumonia_image_size(image_size: int, architecture: str | None = None) -> int:
     """Validate the CNN spatial stack for the requested input size."""
     image_size = int(image_size)
     train_mnist.compute_fc_input_size(
-        (1, image_size, image_size), DEFAULT_CONV_POOL_SPECS_64
+        (1, image_size, image_size), get_pneumonia_conv_pool_specs(architecture)
     )
     return image_size
 
 
 # --- Construction du reseau --------------------------------------------
 
-def build_pneumonia_network(backend, image_size: int = 64, n_classes: int = 2):
+def build_pneumonia_network(
+    backend,
+    image_size: int = 64,
+    n_classes: int = 2,
+    architecture: str | None = None,
+):
     """Construit un CNN adapte a `image_size`x`image_size` -> n_classes sorties.
 
     Reutilise les couches du backend selectionne (python pur ou numba).
@@ -84,30 +120,59 @@ def build_pneumonia_network(backend, image_size: int = 64, n_classes: int = 2):
     NeuralNetwork = backend["NeuralNetwork"]
     ProblemType = backend["ProblemType"]
 
-    validate_pneumonia_image_size(image_size)
+    architecture = normalize_cnn_architecture(architecture)
+    validate_pneumonia_image_size(image_size, architecture)
 
-    layers = [
-        ConvolutionalLayer(nb_filters=16, filter_size=5, input_depth=1),
-        ReLULayer(),
-        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+    if architecture == "deep":
+        layers = [
+            ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=1),
+            ReLULayer(),
+            ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=32),
+            ReLULayer(),
+            PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
-        ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=16),
-        ReLULayer(),
-        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+            ConvolutionalLayer(nb_filters=64, filter_size=3, input_depth=32),
+            ReLULayer(),
+            ConvolutionalLayer(nb_filters=64, filter_size=3, input_depth=64),
+            ReLULayer(),
+            PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
-        ConvolutionalLayer(nb_filters=64, filter_size=3, input_depth=32),
-        ReLULayer(),
-        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+            ConvolutionalLayer(nb_filters=128, filter_size=3, input_depth=64),
+            ReLULayer(),
+            ConvolutionalLayer(nb_filters=128, filter_size=3, input_depth=128),
+            ReLULayer(),
+            PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
-        ConvolutionalLayer(nb_filters=128, filter_size=3, input_depth=64),
-        ReLULayer(),
-        PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+            ConvolutionalLayer(nb_filters=256, filter_size=3, input_depth=128),
+            ReLULayer(),
+            GlobalAveragePoolingLayer(),
+            FullyConnectedLayer(input_size=256, output_size=64),
+            ReLULayer(),
+            FullyConnectedLayer(input_size=64, output_size=n_classes),
+        ]
+    else:
+        layers = [
+            ConvolutionalLayer(nb_filters=16, filter_size=5, input_depth=1),
+            ReLULayer(),
+            PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
 
-        GlobalAveragePoolingLayer(),
-        FullyConnectedLayer(input_size=128, output_size=64),
-        ReLULayer(),
-        FullyConnectedLayer(input_size=64, output_size=n_classes),
-    ]
+            ConvolutionalLayer(nb_filters=32, filter_size=3, input_depth=16),
+            ReLULayer(),
+            PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+
+            ConvolutionalLayer(nb_filters=64, filter_size=3, input_depth=32),
+            ReLULayer(),
+            PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+
+            ConvolutionalLayer(nb_filters=128, filter_size=3, input_depth=64),
+            ReLULayer(),
+            PoolingLayer(pool_size=2, stride=2, pooling_mode="max", padding=False),
+
+            GlobalAveragePoolingLayer(),
+            FullyConnectedLayer(input_size=128, output_size=64),
+            ReLULayer(),
+            FullyConnectedLayer(input_size=64, output_size=n_classes),
+        ]
 
     # output=2 + softmax (MULTI_CLASS) = equivalent binaire mais code plus
     # generique (extensible a 3 classes pour le bonus virus/bacteria).
@@ -120,6 +185,26 @@ def _one_hot(label: int, n_classes: int) -> list[float]:
     v = [0.0] * n_classes
     v[label] = 1.0
     return v
+
+
+def _n_classes_for_label_mode(label_mode: str) -> int:
+    return 3 if label_mode == "trinary" else 2
+
+
+def _subset_for_label_mode(label_mode: str) -> str:
+    return "pneumonia_only" if label_mode == "subtype" else "all"
+
+
+def _class_names_for_label_mode(label_mode: str) -> list[str]:
+    if label_mode == "normal_virus":
+        return ["NORMAL", "VIRUS"]
+    if label_mode == "normal_bacteria":
+        return ["NORMAL", "BACTERIA"]
+    if label_mode == "subtype":
+        return ["VIRUS", "BACTERIA"]
+    if label_mode == "trinary":
+        return ["NORMAL", "VIRUS", "BACTERIA"]
+    return ["NORMAL", "PNEUMONIA"]
 
 
 def _default_augmentations(augment: bool) -> list:
@@ -184,9 +269,9 @@ def load_pneumonia_split(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=3 if label_mode == "trinary" else 2,
+        n_classes=_n_classes_for_label_mode(label_mode),
         label_mode=label_mode,
-        subset="pneumonia_only" if label_mode == "subtype" else "all",
+        subset=_subset_for_label_mode(label_mode),
         augmentations=augmentations,
         balance_strategy=balance,
         seed=seed,
@@ -217,7 +302,7 @@ def load_pneumonia_split(
         if verbose:
             print(f"[limit] echantillonne {len(X)} images (ratio classes preserve)")
 
-    y_onehot = [_one_hot(lab, 3 if label_mode == "trinary" else 2) for lab in y_raw]
+    y_onehot = [_one_hot(lab, _n_classes_for_label_mode(label_mode)) for lab in y_raw]
     return X, y_onehot, y_raw
 
 
@@ -287,7 +372,9 @@ def load_pneumonia_train_val(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
+        n_classes=_n_classes_for_label_mode(label_mode),
         label_mode=label_mode,
+        subset=_subset_for_label_mode(label_mode),
         augmentations=[],
         balance_strategy=None,
         seed=seed,
@@ -301,7 +388,9 @@ def load_pneumonia_train_val(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
+        n_classes=_n_classes_for_label_mode(label_mode),
         label_mode=label_mode,
+        subset=_subset_for_label_mode(label_mode),
         augmentations=_default_augmentations(augment),
         balance_strategy=None,
         seed=seed,
@@ -311,7 +400,9 @@ def load_pneumonia_train_val(
         root=root,
         image_size=image_size,
         output_format="tensor3d",
+        n_classes=_n_classes_for_label_mode(label_mode),
         label_mode=label_mode,
+        subset=_subset_for_label_mode(label_mode),
         augmentations=[],
         balance_strategy=None,
         seed=seed,
@@ -338,7 +429,7 @@ def load_pneumonia_train_val(
             f"val_ratio={val_ratio}"
         )
 
-    n_classes = 3 if label_mode == "trinary" else 2
+    n_classes = _n_classes_for_label_mode(label_mode)
     tr_y = [_one_hot(lab, n_classes) for lab in tr_raw]
     va_y = [_one_hot(lab, n_classes) for lab in va_raw]
     return tr_X, tr_y, tr_raw, va_X, va_y, va_raw
@@ -346,7 +437,7 @@ def load_pneumonia_train_val(
 
 def _classification_report_for_network(network, X: list, y: list[int], label_mode: str) -> dict:
     y_pred: list[int] = []
-    n_classes = 3 if label_mode == "trinary" else 2
+    n_classes = _n_classes_for_label_mode(label_mode)
     y_proba: list[float] | None = [] if n_classes == 2 else None
     for sample in X:
         out = network.predict(sample)
@@ -355,9 +446,7 @@ def _classification_report_for_network(network, X: list, y: list[int], label_mod
         if y_proba is not None:
             y_proba.append(float(out[1]))
             
-    if label_mode == "binary": class_names = ["NORMAL", "PNEUMONIA"]
-    elif label_mode == "subtype": class_names = ["VIRUS", "BACTERIA"]
-    else: class_names = ["NORMAL", "VIRUS", "BACTERIA"]
+    class_names = _class_names_for_label_mode(label_mode)
     
     return classification_report(
         y,
@@ -385,6 +474,7 @@ def train_pneumonia(
     output_path: str | None = None,
     seed: int = 42,
     early_stop_patience: int = 5,
+    architecture: str = DEFAULT_CNN_ARCHITECTURE,
     on_step=None,
     on_epoch_end=None,
 ):
@@ -394,11 +484,12 @@ def train_pneumonia(
         (network, test_accuracy)
     """
     random.seed(seed)
-    validate_pneumonia_image_size(image_size)
+    architecture = normalize_cnn_architecture(architecture)
+    validate_pneumonia_image_size(image_size, architecture)
     backend = train_mnist.load_backend(backend=backend_name)
 
     print(
-        f"[setup] backend={backend['name']} image_size={image_size} "
+        f"[setup] backend={backend['name']} architecture={architecture} image_size={image_size} "
         f"epochs={epochs} batch={batch_size} lr={learning_rate} "
         f"augment={augment} balance={balance}"
     )
@@ -427,8 +518,13 @@ def train_pneumonia(
     print(f"[load] test : {len(te_X)} images")
 
     print("[build] reseau ...")
-    n_classes = 3 if label_mode == "trinary" else 2
-    network = build_pneumonia_network(backend, image_size=image_size, n_classes=n_classes)
+    n_classes = _n_classes_for_label_mode(label_mode)
+    network = build_pneumonia_network(
+        backend,
+        image_size=image_size,
+        n_classes=n_classes,
+        architecture=architecture,
+    )
 
     # --- Early stopping local -----------------------------------------
     state = {
@@ -495,6 +591,7 @@ def train_pneumonia(
             "val_ratio": val_ratio,
             "image_size": image_size,
             "label_mode": label_mode,
+            "cnn_architecture": architecture,
         }
         save_training_state(network, output_path, training_meta=meta)
         print(f"[save] checkpoint ecrit dans {output_path}.json")
@@ -538,6 +635,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--image-size", type=int, default=64)
     p.add_argument("--n-classes", type=int, default=2, choices=[2, 3])
     p.add_argument("--backend", choices=["python", "numpy", "numba"], default="python")
+    p.add_argument("--architecture", choices=list(CNN_ARCHITECTURES), default=DEFAULT_CNN_ARCHITECTURE)
     p.add_argument("--augment", action="store_true",
                    help="active le pipeline d'augmentation par defaut.")
     p.add_argument("--balance", choices=["oversample", "undersample", "class_weight"], default=None)
@@ -570,6 +668,7 @@ def main(argv: list[str] | None = None) -> None:
         output_path=args.output,
         seed=args.seed,
         early_stop_patience=args.early_stop_patience,
+        architecture=args.architecture,
     )
 
 

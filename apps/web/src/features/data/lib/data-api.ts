@@ -1,5 +1,5 @@
 import { apiFetch } from "@/shared/lib/http";
-import type { DataPreparationPreset, DatasetInspection, ModelBlueprint, MutationOption, PreparationProgress, PreparedDataset } from "@/shared/lib/types";
+import type { DataPreparationPreset, DatasetInspection, ModelBlueprint, MutationOption, PneumoniaLabelMode, PreparationProgress, PreparedDataset } from "@/shared/lib/types";
 
 export interface PreparedDatasetPayload {
     name: string;
@@ -7,7 +7,7 @@ export interface PreparedDatasetPayload {
     mutations: MutationOption[];
     class_targets: Record<string, number | null>;
     balance: PreparedDataset["balance"];
-    label_mode: "binary" | "subtype" | "trinary";
+    label_mode: PneumoniaLabelMode;
     seed: number;
 }
 

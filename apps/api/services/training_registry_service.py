@@ -63,8 +63,17 @@ def delete_training_preset(preset_id: str) -> bool:
     return True
 
 
+def _with_threshold_fields(item: dict[str, Any]) -> dict[str, Any]:
+    settings = item.get("settings") if isinstance(item.get("settings"), dict) else {}
+    if "decision_threshold_enabled" not in item:
+        item["decision_threshold_enabled"] = bool(settings.get("cnn_decision_threshold_enabled", False))
+    if "decision_threshold" not in item:
+        item["decision_threshold"] = settings.get("cnn_decision_threshold", 0.5)
+    return item
+
+
 def list_training_results() -> list[dict[str, Any]]:
-    return _read(RESULTS_PATH)
+    return [_with_threshold_fields(item) for item in _read(RESULTS_PATH)]
 
 
 def _finite_series(values: Any) -> list[float]:
@@ -182,6 +191,8 @@ def record_training_result(payload: dict[str, Any]) -> dict[str, Any]:
         "final_loss": payload.get("final_loss"),
         "duration_sec": payload.get("duration_sec"),
         "metrics": payload.get("metrics") or {},
+        "decision_threshold_enabled": payload.get("decision_threshold_enabled", False),
+        "decision_threshold": payload.get("decision_threshold", 0.5),
         "settings": payload.get("settings") or {},
     }
     artifacts = _write_training_artifacts(item)

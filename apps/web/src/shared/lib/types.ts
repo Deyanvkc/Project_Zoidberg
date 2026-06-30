@@ -71,7 +71,7 @@ export interface PreparedDataset {
     mutations: MutationOption[];
     class_targets?: Record<string, number>;
     balance: "none" | "oversample" | "undersample" | "class_weight";
-    label_mode: "binary" | "subtype" | "trinary";
+    label_mode: PneumoniaLabelMode;
     seed: number;
 }
 
@@ -84,9 +84,11 @@ export interface DataPreparationPreset {
     mutations: MutationOption[];
     class_targets?: Record<string, number>;
     balance: "none" | "oversample" | "undersample" | "class_weight";
-    label_mode: "binary" | "subtype" | "trinary";
+    label_mode: PneumoniaLabelMode;
     seed: number;
 }
+
+export type PneumoniaLabelMode = "binary" | "normal_virus" | "normal_bacteria" | "subtype" | "trinary";
 
 export interface PreparationProgress {
     status: "idle" | "running" | "completed" | "error";
@@ -131,6 +133,8 @@ export interface EvaluateResponse {
     dataset: "mnist" | "pneumonia";
     samples: number;
     accuracy: number;
+    decision_threshold_enabled?: boolean;
+    decision_threshold?: number | null;
     per_class: Array<{
         digit: number;
         class_id: number;
@@ -155,6 +159,8 @@ export interface PredictResponse {
     }>;
     probabilities: number[];
     preprocessed_image_data: string;
+    decision_threshold_enabled?: boolean;
+    decision_threshold?: number | null;
 }
 
 export interface NetworkLayerInfo {

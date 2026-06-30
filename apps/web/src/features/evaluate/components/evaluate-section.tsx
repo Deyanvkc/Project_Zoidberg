@@ -39,7 +39,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
             });
             setResult(response);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "L'évaluation a échoué.");
+            setError(cause instanceof Error ?cause.message : "L'évaluation a échoué.");
         } finally {
             setLoading(false);
         }
@@ -88,7 +88,7 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                         <Label>Échantillons test (0=tout)</Label>
                         <Input type="number" min={0} value={testLimit} onChange={(event) => setTestLimit(Number(event.target.value) || 0)} />
                     </div>
-                    {dataset === "pneumonia" ? (
+                    {dataset === "pneumonia" ?(
                         <div className="grid gap-2">
                             <Label>Taille d'image</Label>
                             <Input
@@ -110,19 +110,19 @@ export function EvaluateSection({ modelPath, onModelPathChange }: EvaluateSectio
                 </div>
 
                 <Button onClick={runEvaluation} disabled={loading}>
-                    {loading ? "Évaluation en cours..." : "Lancer l'évaluation"}
+                    {loading ?"Évaluation en cours..." : "Lancer l'évaluation"}
                 </Button>
 
-                {error ? (
+                {error ?(
                     <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">{error}</div>
                 ) : null}
 
-                {result ? (
+                {result ?(
                     <div className="space-y-4 rounded-md border border-border p-4">
                         <div className="grid gap-2 text-sm sm:grid-cols-2">
                             <p><strong>Modèle :</strong> {result.model_path}</p>
                             <p><strong>Moteur de calcul :</strong> {result.backend}</p>
-                            <p><strong>Jeu de données :</strong> {result.dataset === "pneumonia" ? "Radiographies thoraciques" : "MNIST"}</p>
+                            <p><strong>Jeu de données :</strong> {result.dataset === "pneumonia" ?"Radiographies thoraciques" : "MNIST"}</p>
                             <p><strong>Échantillons :</strong> {result.samples}</p>
                             <p><strong>Exactitude :</strong> {(result.accuracy * 100).toFixed(2)}%</p>
                         </div>

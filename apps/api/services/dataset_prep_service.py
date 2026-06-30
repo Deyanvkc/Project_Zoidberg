@@ -151,6 +151,16 @@ def _subtype_name(filename: str) -> str:
 def _class_name_for(path_class: str, filename: str, label_mode: str) -> str | None:
     if label_mode == "binary":
         return path_class
+    if label_mode == "normal_virus":
+        if path_class.upper() == "NORMAL":
+            return "NORMAL"
+        subtype = _subtype_name(filename)
+        return "VIRUS" if subtype == "VIRUS" else None
+    if label_mode == "normal_bacteria":
+        if path_class.upper() == "NORMAL":
+            return "NORMAL"
+        subtype = _subtype_name(filename)
+        return "BACTERIA" if subtype == "BACTERIA" else None
     if label_mode == "subtype":
         if path_class.upper() == "NORMAL":
             return None

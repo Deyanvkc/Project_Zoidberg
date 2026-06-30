@@ -29,6 +29,34 @@ PNEUMONIA_TRAIN_SAMPLES = 5216  # apres oversample : 7750 (3875 * 2). Suffit pou
 PROBE_MAX_SAMPLES = 200
 
 
+def _n_classes_for_label_mode(label_mode: str) -> int:
+    return 3 if label_mode == "trinary" else 2
+
+
+def _label_names_for_mode(label_mode: str) -> dict[int, str]:
+    if label_mode == "normal_virus":
+        return {0: "NORMAL", 1: "VIRUS"}
+    if label_mode == "normal_bacteria":
+        return {0: "NORMAL", 1: "BACTERIA"}
+    if label_mode == "subtype":
+        return {0: "VIRUS", 1: "BACTERIA"}
+    if label_mode == "trinary":
+        return {0: "NORMAL", 1: "VIRUS", 2: "BACTERIA"}
+    return {0: "NORMAL", 1: "PNEUMONIA"}
+
+
+def _predict_labels_from_proba(proba, n_classes: int, threshold_enabled: bool, threshold: float):
+    if n_classes == 2 and threshold_enabled:
+        return (proba[:, 1] >= threshold).astype(int)
+    return proba.argmax(axis=1)
+
+
+def _predict_label_from_output(output, n_classes: int, threshold_enabled: bool, threshold: float) -> int:
+    if n_classes == 2 and threshold_enabled:
+        return 1 if float(output[1] if len(output) > 1 else output[0]) >= threshold else 0
+    return train_mnist.argmax(output)
+
+
 class TrainingManager:
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -88,6 +116,9 @@ class TrainingManager:
             "prepared_dataset_id": None,
             "pneumonia_image_size": 64,
             "pneumonia_label_mode": "binary",
+            "cnn_decision_threshold_enabled": False,
+            "cnn_decision_threshold": 0.5,
+            "cnn_architecture": train_cnn.DEFAULT_CNN_ARCHITECTURE,
             "best_epoch_loss": float("inf"),
             "patience_counter": 0,
             "current_epoch": 0,
@@ -132,6 +163,9 @@ class TrainingManager:
             "prepared_dataset_id": self._session.get("prepared_dataset_id"),
             "pneumonia_image_size": self._session.get("pneumonia_image_size"),
             "pneumonia_label_mode": self._session.get("pneumonia_label_mode"),
+            "cnn_decision_threshold_enabled": self._session.get("cnn_decision_threshold_enabled", False),
+            "cnn_decision_threshold": self._session.get("cnn_decision_threshold", 0.5),
+            "cnn_architecture": self._session.get("cnn_architecture", train_cnn.DEFAULT_CNN_ARCHITECTURE),
         }
 
     def _restore_session_from_meta_locked(self, meta: dict[str, Any]) -> None:
@@ -159,6 +193,9 @@ class TrainingManager:
         self._session["lr_reduce_factor"] = meta.get("lr_reduce_factor", 0.5)
         self._session["batch_size"] = meta.get("batch_size", 1)
         self._session["shuffle"] = meta.get("shuffle", True)
+        self._session["cnn_decision_threshold_enabled"] = meta.get("cnn_decision_threshold_enabled", False)
+        self._session["cnn_decision_threshold"] = meta.get("cnn_decision_threshold", 0.5)
+        self._session["cnn_architecture"] = meta.get("cnn_architecture", train_cnn.DEFAULT_CNN_ARCHITECTURE)
         self._session["current_speed"] = None
         self._session["step_speeds"] = []
         self._session["current_step_speeds"] = []
@@ -391,7 +428,9 @@ class TrainingManager:
     def _run_fast_gpu_training(self, *, dataset_choice, image_size, augment, balance,
                                label_mode, total_epochs, batch_size, train_limit, test_limit,
                                learning_rate, lr_decay, save_path, data_root: str | None = None,
-                               device: str = "gpu") -> None:
+                               device: str = "gpu", architecture: str = "compact",
+                               decision_threshold_enabled: bool = False,
+                               decision_threshold: float = 0.5) -> None:
         """Entraînement batché (GPU/CuPy ou CPU) via FastConvNet, streamé par epoch.
 
         Déclenché quand le backend choisi est ``gpu`` : ~10–100× plus rapide que
@@ -418,7 +457,7 @@ class TrainingManager:
                 self._append_log_locked(line)
             self._emit("log", message=line)
 
-        _flog(f"[fast] backend batché GPU image_size={image_size}")
+        _flog(f"[fast] backend batché GPU architecture={architecture} image_size={image_size}")
         with self._lock:
             self._set_status_locked("running", "Décodage des images…")
             self._set_step_locked("initialisation", "completed", "Backend rapide initialisé.")
@@ -435,7 +474,7 @@ class TrainingManager:
         if not data.exists():
             raise FileNotFoundError(f"Dataset préparé introuvable : {data}")
         
-        n_classes = 3 if label_mode == "trinary" else 2
+        n_classes = _n_classes_for_label_mode(label_mode)
         
         train_ds, train_indices = _streaming_split(
             data / "train", image_size, label_mode, train_limit, augment, bal, 42
@@ -453,8 +492,7 @@ class TrainingManager:
             self._set_step_locked("training", "running", "Décodage et entraînement par mini-batch.")
         self._emit("state", message="Index des images prêt.")
 
-        label_names = ({0: "NORMAL", 1: "PNEUMONIA"} if n_classes == 2
-                       else {0: "NORMAL", 1: "VIRUS", 2: "BACTERIA"})
+        label_names = _label_names_for_mode(label_mode)
 
         try:
             import base64 as _b64
@@ -483,7 +521,7 @@ class TrainingManager:
         except Exception:
             pass
 
-        net = build_fast_pneumonia_net(image_size, n_classes, device=device)
+        net = build_fast_pneumonia_net(image_size, n_classes, device=device, architecture=architecture)
         device = getattr(net, "device", "cpu")
         _flog(f"[fast] streaming train={len(train_indices)} test={len(test_indices)} device={device} - go")
 
@@ -588,7 +626,10 @@ class TrainingManager:
                 test_ds, test_indices, max(batch_size, 32), "test"
             ):
                 proba = _predict_resilient(Xb)
-                correct += int((proba.argmax(axis=1) == yb).sum())
+                pred = _predict_labels_from_proba(
+                    proba, n_classes, decision_threshold_enabled, decision_threshold
+                )
+                correct += int((pred == yb).sum())
                 test_seen += len(yb)
                 decode_pct = 80 + int((done / max(total, 1)) * 18)
                 with self._lock:
@@ -672,6 +713,8 @@ class TrainingManager:
                 "prepared_dataset_id": self._session.get("prepared_dataset_id"),
                 "image_size": self._session.get("pneumonia_image_size"),
                 "label_mode": self._session.get("pneumonia_label_mode"),
+                "decision_threshold_enabled": self._session.get("cnn_decision_threshold_enabled", False),
+                "decision_threshold": self._session.get("cnn_decision_threshold", 0.5),
                 "epochs": self._session.get("completed_epochs") or self._session.get("total_epochs"),
                 "batch_size": self._session.get("batch_size"),
                 "learning_rate": self._session.get("learning_rate"),
@@ -703,6 +746,9 @@ class TrainingManager:
         save_path: str,
         data_root: str | None = None,
         resuming: bool = False,
+        architecture: str = "compact",
+        decision_threshold_enabled: bool = False,
+        decision_threshold: float = 0.5,
     ) -> None:
         """Train the historical Numba CNN without preloading the full X-ray set."""
         import time as _t
@@ -748,10 +794,12 @@ class TrainingManager:
             ) from exc
 
         backend_module = train_mnist.load_backend(backend="numba")
+        n_classes = _n_classes_for_label_mode(label_mode)
         network = self._network if (resuming and self._network is not None) else train_cnn.build_pneumonia_network(
             backend_module,
             image_size=image_size,
             n_classes=n_classes,
+            architecture=architecture,
         )
 
         bal = None if balance == "none" else balance
@@ -804,7 +852,12 @@ class TrainingManager:
             eval_batch = max(1, min(batch_size, 32))
             for Xb, yb, done, total in _iter_split_batches(test_ds, selected, eval_batch, "test"):
                 for sample, label in zip(Xb, yb):
-                    predicted = train_mnist.argmax(network.predict(sample.tolist()))
+                    predicted = _predict_label_from_output(
+                        network.predict(sample.tolist()),
+                        n_classes,
+                        decision_threshold_enabled,
+                        decision_threshold,
+                    )
                     correct += int(predicted == int(label))
                     seen += 1
                 with self._lock:
@@ -834,9 +887,7 @@ class TrainingManager:
                 _Image.fromarray(arr, "L").save(buf, format="PNG")
                 samples.append({
                     "image": "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode(),
-                    "label": ({0: "NORMAL", 1: "PNEUMONIA"} if n_classes == 2 else {
-                        0: "NORMAL", 1: "VIRUS", 2: "BACTERIA"
-                    }).get(label, "?"),
+                    "label": _label_names_for_mode(label_mode).get(label, "?"),
                 })
                 if len(samples) >= n_classes:
                     break
@@ -1067,6 +1118,9 @@ class TrainingManager:
             pneumonia_balance = str(payload.get("pneumonia_balance", "none"))
             pneumonia_image_size = int(payload.get("pneumonia_image_size", 64))
             pneumonia_label_mode = str(payload.get("pneumonia_label_mode", "binary"))
+            cnn_decision_threshold_enabled = bool(payload.get("cnn_decision_threshold_enabled", False))
+            cnn_decision_threshold = max(0.0, min(1.0, float(payload.get("cnn_decision_threshold", 0.5))))
+            cnn_architecture = train_cnn.normalize_cnn_architecture(payload.get("cnn_architecture"))
             prepared_dataset_id = payload.get("prepared_dataset_id")
             prepared_dataset = get_prepared_dataset(str(prepared_dataset_id)) if prepared_dataset_id else None
             prepared_dataset_root: str | None = None
@@ -1085,8 +1139,8 @@ class TrainingManager:
                     f"(id={prepared_dataset.get('id')}, image_size={pneumonia_image_size}, "
                     f"balance={pneumonia_balance}, dataset={prepared_dataset_root})"
                 )
-            if dataset_choice == "pneumonia" and backend != "gpu":
-                train_cnn.validate_pneumonia_image_size(pneumonia_image_size)
+            if dataset_choice == "pneumonia":
+                train_cnn.validate_pneumonia_image_size(pneumonia_image_size, cnn_architecture)
 
             resuming = False
             start_epoch = 0
@@ -1135,6 +1189,9 @@ class TrainingManager:
                 self._session["prepared_dataset_id"] = prepared_dataset_id
                 self._session["pneumonia_image_size"] = pneumonia_image_size
                 self._session["pneumonia_label_mode"] = pneumonia_label_mode
+                self._session["cnn_decision_threshold_enabled"] = cnn_decision_threshold_enabled
+                self._session["cnn_decision_threshold"] = cnn_decision_threshold
+                self._session["cnn_architecture"] = cnn_architecture
 
             s_backend = self._session["backend_name"] or backend
             s_lr = self._session["learning_rate"]
@@ -1149,6 +1206,9 @@ class TrainingManager:
             s_batch_size = self._session.get("batch_size", 1)
             s_shuffle = self._session.get("shuffle", True)
             s_algorithm = self._session.get("algorithm", "custom_cnn")
+            s_cnn_architecture = self._session.get("cnn_architecture", train_cnn.DEFAULT_CNN_ARCHITECTURE)
+            s_threshold_enabled = bool(self._session.get("cnn_decision_threshold_enabled", False))
+            s_threshold = float(self._session.get("cnn_decision_threshold", 0.5))
             s_mlp_hidden_size = self._session.get("mlp_hidden_size", 32)
             total_epochs = self._session["total_epochs"]
 
@@ -1215,7 +1275,7 @@ class TrainingManager:
             """
             nonlocal best_epoch_loss, patience_counter, lr_plateau_counter
 
-            acc = train_mnist.evaluate_accuracy(network, monitor_dataset, monitor_raw)
+            acc = _evaluate_with_decision(monitor_dataset, monitor_raw)
 
             with self._lock:
                 self._session["last_step"] = 0
@@ -1291,6 +1351,17 @@ class TrainingManager:
         final_test_raw: list[int] = []
         network = None
 
+        def _evaluate_with_decision(dataset: list[Any], labels: list[int]) -> float:
+            if not dataset:
+                return 0.0
+            n_classes = _n_classes_for_label_mode(pneumonia_label_mode) if dataset_choice == "pneumonia" else 10
+            correct = 0
+            for sample, label in zip(dataset, labels):
+                out = network.predict(sample)
+                pred = _predict_label_from_output(out, n_classes, s_threshold_enabled, s_threshold)
+                correct += int(pred == label)
+            return correct / max(len(labels), 1)
+
         def on_step(epoch: int, step: int, total_steps: int, loss: float) -> bool:
             nonlocal running_loss_sum
             now = time.monotonic()
@@ -1339,7 +1410,7 @@ class TrainingManager:
                     )
                 )
                 if should_probe:
-                    probe_acc = train_mnist.evaluate_accuracy(network, probe_dataset, probe_labels)
+                    probe_acc = _evaluate_with_decision(probe_dataset, probe_labels)
                     with self._lock:
                         if self._session["step_accuracies"]:
                             self._session["step_accuracies"][-1].append(float(probe_acc))
@@ -1394,6 +1465,9 @@ class TrainingManager:
                     learning_rate=s_lr, lr_decay=s_lr_decay, save_path=s_save_path,
                     data_root=prepared_dataset_root,
                     device="gpu" if s_backend == "gpu" else "cpu",
+                    architecture=s_cnn_architecture,
+                    decision_threshold_enabled=s_threshold_enabled,
+                    decision_threshold=s_threshold,
                 )
                 return
 
@@ -1414,6 +1488,9 @@ class TrainingManager:
                     save_path=s_save_path,
                     data_root=prepared_dataset_root,
                     resuming=resuming,
+                    architecture=s_cnn_architecture,
+                    decision_threshold_enabled=s_threshold_enabled,
+                    decision_threshold=s_threshold,
                 )
                 return
 
@@ -1467,7 +1544,7 @@ class TrainingManager:
                 })
                 tr_dataset, tr_targets, _, va_dataset, _, va_raw = train_cnn.load_pneumonia_train_val(
                     image_size=pneumonia_image_size,
-                    n_classes=2,
+                    label_mode=pneumonia_label_mode,
                     augment=pneumonia_augment,
                     balance=bal,
                     train_limit=None,  # epoch_limit slice apres
@@ -1483,7 +1560,7 @@ class TrainingManager:
                 final_test_dataset, _, final_test_raw = train_cnn.load_pneumonia_split(
                     "test",
                     image_size=pneumonia_image_size,
-                    n_classes=2,
+                    label_mode=pneumonia_label_mode,
                     augment=False,  # jamais d'aug sur test
                     balance=None,
                     limit=s_test_limit,
@@ -1500,7 +1577,10 @@ class TrainingManager:
                     build_network_fn = lambda: MLPWrapper(input_size=pneumonia_image_size * pneumonia_image_size, mlp_hidden_size=s_mlp_hidden_size)
                 else:
                     build_network_fn = lambda: train_cnn.build_pneumonia_network(
-                        backend_module, image_size=pneumonia_image_size, n_classes=3 if pneumonia_label_mode == "trinary" else 2,
+                        backend_module,
+                        image_size=pneumonia_image_size,
+                        n_classes=_n_classes_for_label_mode(pneumonia_label_mode),
+                        architecture=s_cnn_architecture,
                     )
             else:
                 raise ValueError(f"dataset inconnu : {dataset_choice}")
@@ -1586,9 +1666,7 @@ class TrainingManager:
                     self._set_step_locked("training", "completed", "Toutes les époques sont terminées.")
                     self._set_step_locked("evaluation", "running", "Évaluation sur le test officiel.")
                 self._emit("state", message="Évaluation finale en cours.")
-                final_test_acc = train_mnist.evaluate_accuracy(
-                    network, final_test_dataset, final_test_raw
-                )
+                final_test_acc = _evaluate_with_decision(final_test_dataset, final_test_raw)
 
             with self._lock:
                 self._network = network

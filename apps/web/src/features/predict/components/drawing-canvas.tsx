@@ -46,7 +46,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       clear: paintBackground,
       toDataURL: () => {
         const canvas = canvasRef.current;
-        return canvas ? canvas.toDataURL("image/png") : "";
+        return canvas ?canvas.toDataURL("image/png") : "";
       },
     }));
 

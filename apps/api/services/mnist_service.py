@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import sys
 from pathlib import Path
 
@@ -86,6 +87,55 @@ def load_or_reuse_model(model_path: str, backend_choice: str, *, force_reload: b
     return network, selected_backend
 
 
+def _training_meta_for_model(model_path: str) -> dict:
+    normalized = Path(normalize_model_path(model_path))
+    session_path = normalized.with_name(f"{normalized.stem}_session.json")
+    if not session_path.exists():
+        return {}
+    try:
+        with session_path.open(encoding="utf-8") as f:
+            payload = json.load(f)
+        return payload.get("training_meta", {}) if isinstance(payload, dict) else {}
+    except Exception:
+        return {}
+
+
+def _label_names_for_mode(label_mode: str, n_classes: int) -> list[str]:
+    if label_mode == "normal_virus":
+        names = ["NORMAL", "VIRUS"]
+    elif label_mode == "normal_bacteria":
+        names = ["NORMAL", "BACTERIA"]
+    elif label_mode == "subtype":
+        names = ["VIRUS", "BACTERIA"]
+    elif label_mode == "trinary":
+        names = ["NORMAL", "VIRUS", "BACTERIA"]
+    else:
+        names = ["NORMAL", "PNEUMONIA"]
+    return names if len(names) == n_classes else [str(i) for i in range(n_classes)]
+
+
+def _decision_threshold_from_meta(
+    training_meta: dict,
+    enabled: bool | None,
+    threshold: float | None,
+) -> tuple[bool, float]:
+    meta_enabled = bool(training_meta.get("cnn_decision_threshold_enabled", False))
+    meta_threshold = training_meta.get("cnn_decision_threshold", 0.5)
+    use_threshold = meta_enabled if enabled is None else bool(enabled)
+    try:
+        value = float(meta_threshold if threshold is None else threshold)
+    except (TypeError, ValueError):
+        value = 0.5
+    return use_threshold, max(0.0, min(1.0, value))
+
+
+def _predict_class_from_probabilities(probabilities, n_classes: int, threshold_enabled: bool, threshold: float) -> int:
+    if n_classes == 2 and threshold_enabled:
+        positive = float(probabilities[1] if len(probabilities) > 1 else probabilities[0])
+        return 1 if positive >= threshold else 0
+    return int(np.argmax(probabilities))
+
+
 def load_mnist_test_subset(test_limit: int | None):
     data_dir = REPO_ROOT / "data" / "mnist"
     test_images_path = train_mnist.resolve_mnist_path(
@@ -113,12 +163,14 @@ def _resolve_pneumonia_root(split: str) -> Path:
     )
 
 
-def load_pneumonia_test_subset(test_limit: int | None, image_size: int):
+def load_pneumonia_test_subset(test_limit: int | None, image_size: int, label_mode: str = "binary"):
     ds = PneumoniaDataset(
         root=_resolve_pneumonia_root("test"),
         image_size=image_size,
         output_format="tensor3d",
-        n_classes=2,
+        n_classes=3 if label_mode == "trinary" else 2,
+        label_mode=label_mode,
+        subset="pneumonia_only" if label_mode == "subtype" else "all",
         augmentations=[],
         balance_strategy=None,
         seed=42,
@@ -161,6 +213,8 @@ def evaluate_saved_model(
     dataset: str,
     test_limit: int,
     pneumonia_image_size: int,
+    decision_threshold_enabled: bool | None,
+    decision_threshold: float | None,
     force_reload: bool,
 ):
     network, backend_used = load_or_reuse_model(
@@ -168,17 +222,20 @@ def evaluate_saved_model(
         backend_choice,
         force_reload=force_reload,
     )
+    training_meta = _training_meta_for_model(model_base_path)
+    label_mode = str(training_meta.get("pneumonia_label_mode") or training_meta.get("label_mode") or "binary")
+    threshold_enabled, threshold = _decision_threshold_from_meta(
+        training_meta, decision_threshold_enabled, decision_threshold
+    )
     limit = None if int(test_limit) == 0 else int(test_limit)
     if dataset == "mnist":
         test_dataset, test_labels = load_mnist_test_subset(limit)
         class_names = [str(i) for i in range(10)]
     elif dataset == "pneumonia":
-        test_dataset, test_labels = load_pneumonia_test_subset(limit, pneumonia_image_size)
-        class_names = ["NORMAL", "PNEUMONIA"]
+        test_dataset, test_labels = load_pneumonia_test_subset(limit, pneumonia_image_size, label_mode)
+        class_names = _label_names_for_mode(label_mode, 3 if label_mode == "trinary" else 2)
     else:
         raise ValueError(f"Unsupported evaluation dataset: {dataset}")
-
-    accuracy = train_mnist.evaluate_accuracy(network, test_dataset, test_labels)
 
     first_out = network.predict(test_dataset[0]) if test_dataset else [0]
     n_classes = len(first_out) if isinstance(first_out, (list, tuple, np.ndarray)) else 2
@@ -187,12 +244,15 @@ def evaluate_saved_model(
 
     class_correct = [0] * n_classes
     class_total = [0] * n_classes
+    correct_total = 0
     for sample, true_label in zip(test_dataset, test_labels):
         pred = network.predict(sample)
-        predicted = int(np.argmax(pred))
+        predicted = _predict_class_from_probabilities(pred, n_classes, threshold_enabled, threshold)
         class_total[true_label] += 1
         if predicted == true_label:
             class_correct[true_label] += 1
+            correct_total += 1
+    accuracy = (correct_total / len(test_labels)) if test_labels else 0.0
 
     per_class = []
     for class_id in range(n_classes):
@@ -221,7 +281,7 @@ def evaluate_saved_model(
                 out = network.predict(sample)
                 p1 = float(out[1] if len(out) > 1 else out[0])
                 y_proba.append(p1)
-                y_pred.append(1 if p1 >= 0.5 else 0)
+                y_pred.append(_predict_class_from_probabilities(out, n_classes, threshold_enabled, threshold))
         else:
             for sample in test_dataset:
                 out = network.predict(sample)
@@ -249,7 +309,125 @@ def evaluate_saved_model(
         "samples": len(test_labels),
         "accuracy": accuracy,
         "per_class": per_class,
+        "decision_threshold_enabled": bool(threshold_enabled and n_classes == 2),
+        "decision_threshold": threshold if n_classes == 2 else None,
         **rich_metrics,
+    }
+
+
+def threshold_curve_for_model(
+    model_base_path: str,
+    backend_choice: str,
+    dataset: str,
+    test_limit: int,
+    pneumonia_image_size: int,
+    steps: int,
+    force_reload: bool,
+) -> dict:
+    if dataset != "pneumonia":
+        raise ValueError("L'exploration du seuil est disponible pour les modeles pneumonia binaires.")
+
+    network, backend_used = load_or_reuse_model(
+        model_base_path,
+        backend_choice,
+        force_reload=force_reload,
+    )
+    training_meta = _training_meta_for_model(model_base_path)
+    label_mode = str(training_meta.get("pneumonia_label_mode") or training_meta.get("label_mode") or "binary")
+    if label_mode == "trinary":
+        raise ValueError("Le seuil est disponible seulement pour une classification binaire.")
+
+    _, current_threshold = _decision_threshold_from_meta(training_meta, None, None)
+    ds = PneumoniaDataset(
+        root=_resolve_pneumonia_root("test"),
+        image_size=pneumonia_image_size,
+        output_format="tensor3d",
+        n_classes=2,
+        label_mode=label_mode,
+        subset="pneumonia_only" if label_mode == "subtype" else "all",
+        augmentations=[],
+        balance_strategy=None,
+        cache=False,
+        seed=42,
+        verbose=False,
+    )
+    if len(ds) == 0:
+        raise ValueError("Aucune image de test disponible pour calculer le seuil.")
+
+    limit = None if int(test_limit) == 0 else int(test_limit)
+    indices = list(range(len(ds)))
+    if limit is not None and limit < len(indices):
+        import random
+        rng = random.Random(42)
+        by_class: dict[int, list[int]] = {}
+        for idx, (_, label) in enumerate(ds._file_index):
+            by_class.setdefault(label, []).append(idx)
+        per_class = max(1, limit // max(1, len(by_class)))
+        indices = []
+        for class_indices in by_class.values():
+            shuffled = list(class_indices)
+            rng.shuffle(shuffled)
+            indices.extend(shuffled[:per_class])
+        rng.shuffle(indices)
+
+    class_names = _label_names_for_mode(label_mode, 2)
+    positive_scores: list[float] = []
+    test_labels: list[int] = []
+    for idx in indices:
+        sample, true_label = ds[idx]
+        out = network.predict(sample)
+        if not isinstance(out, (list, tuple, np.ndarray)):
+            out = [float(out)]
+        if len(out) != 2:
+            raise ValueError("Le seuil est disponible seulement pour les modeles a deux classes.")
+        positive_scores.append(float(out[1] if len(out) > 1 else out[0]))
+        test_labels.append(int(true_label))
+
+    point_count = max(2, int(steps))
+    points: list[dict] = []
+    for idx in range(point_count):
+        threshold = idx / (point_count - 1)
+        tp = fp = tn = fn = 0
+        correct = 0
+        predicted_positive = 0
+        for score, true_label in zip(positive_scores, test_labels):
+            predicted = 1 if score >= threshold else 0
+            predicted_positive += 1 if predicted == 1 else 0
+            if predicted == true_label:
+                correct += 1
+            if true_label == 1 and predicted == 1:
+                tp += 1
+            elif true_label == 0 and predicted == 1:
+                fp += 1
+            elif true_label == 0 and predicted == 0:
+                tn += 1
+            elif true_label == 1 and predicted == 0:
+                fn += 1
+        precision = tp / (tp + fp) if (tp + fp) else 0.0
+        recall = tp / (tp + fn) if (tp + fn) else 0.0
+        f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+        points.append({
+            "threshold": round(threshold, 4),
+            "accuracy": correct / len(test_labels),
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
+            "true_positive": tp,
+            "false_positive": fp,
+            "true_negative": tn,
+            "false_negative": fn,
+            "predicted_positive": predicted_positive,
+        })
+
+    return {
+        "model_path": str(Path(model_base_path).with_suffix(".json")),
+        "backend": backend_used,
+        "dataset": dataset,
+        "label_mode": label_mode,
+        "positive_class_name": class_names[1] if len(class_names) > 1 else "positive",
+        "samples": len(test_labels),
+        "current_threshold": current_threshold,
+        "points": points,
     }
 
 
@@ -384,6 +562,8 @@ def predict_drawn_digit(
     image_data: str,
     top_k: int,
     pneumonia_image_size: int,
+    decision_threshold_enabled: bool | None,
+    decision_threshold: float | None,
     force_reload: bool,
 ):
     network, backend_used = load_or_reuse_model(
@@ -391,13 +571,18 @@ def predict_drawn_digit(
         backend_choice,
         force_reload=force_reload,
     )
+    training_meta = _training_meta_for_model(model_base_path)
+    label_mode = str(training_meta.get("pneumonia_label_mode") or training_meta.get("label_mode") or "binary")
+    threshold_enabled, threshold = _decision_threshold_from_meta(
+        training_meta, decision_threshold_enabled, decision_threshold
+    )
     if dataset == "mnist":
         cnn_tensor, normalized_input = preprocess_image_payload(image_data)
         class_names = [str(i) for i in range(10)]
         preview = _encode_preprocessed_preview(normalized_input)
     elif dataset == "pneumonia":
         cnn_tensor, normalized_input = preprocess_pneumonia_payload(image_data, pneumonia_image_size)
-        class_names = ["NORMAL", "PNEUMONIA"]
+        class_names = _label_names_for_mode(label_mode, 3 if label_mode == "trinary" else 2)
         preview = _encode_grayscale_preview(normalized_input)
     else:
         raise ValueError(f"Unsupported prediction dataset: {dataset}")
@@ -410,7 +595,9 @@ def predict_drawn_digit(
     if len(class_names) != len(probabilities):
         class_names = [str(i) for i in range(len(probabilities))]
 
-    predicted_class_id = int(np.argmax(probabilities))
+    predicted_class_id = _predict_class_from_probabilities(
+        probabilities, len(probabilities), threshold_enabled, threshold
+    )
     top_k = max(1, min(int(top_k), len(probabilities)))
     ranking = sorted(enumerate(probabilities), key=lambda x: x[1], reverse=True)[:top_k]
 
@@ -431,4 +618,6 @@ def predict_drawn_digit(
         ],
         "probabilities": probabilities,
         "preprocessed_image_data": preview,
+        "decision_threshold_enabled": bool(threshold_enabled and len(probabilities) == 2),
+        "decision_threshold": threshold if len(probabilities) == 2 else None,
     }

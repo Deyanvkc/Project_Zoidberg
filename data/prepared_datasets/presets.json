@@ -1,5 +1,188 @@
 [
   {
+    "id": "d1b49f09",
+    "name": "NormalVsBacterian",
+    "created_at": "2026-06-29T13:25:59.526761+00:00",
+    "updated_at": "2026-06-29T13:25:59.526761+00:00",
+    "resize": {
+      "target_size": 512,
+      "square_crop": true,
+      "mode": "contain_pad",
+      "upscale_interpolation": "bilinear",
+      "downscale_interpolation": "bilinear"
+    },
+    "mutations": [
+      {
+        "id": "rotation",
+        "label": "Rotation",
+        "enabled": true,
+        "params": {
+          "max_angle": 10,
+          "p": 0.7
+        }
+      },
+      {
+        "id": "zoom",
+        "label": "Zoom",
+        "enabled": false,
+        "params": {
+          "scale_min": 0.9,
+          "scale_max": 1.1,
+          "p": 0.5
+        }
+      },
+      {
+        "id": "brightness",
+        "label": "Luminosité",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      },
+      {
+        "id": "contrast",
+        "label": "Contraste",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      }
+    ],
+    "class_targets": {
+      "NORMAL": 1800,
+      "BACTERIA": 1800
+    },
+    "balance": "none",
+    "label_mode": "normal_bacteria",
+    "seed": 42
+  },
+  {
+    "id": "d535b751",
+    "name": "NormalVsVirus_UndersampleNormal",
+    "created_at": "2026-06-29T07:20:06.060719+00:00",
+    "updated_at": "2026-06-29T07:20:06.060719+00:00",
+    "resize": {
+      "target_size": 512,
+      "square_crop": true,
+      "mode": "contain_pad",
+      "upscale_interpolation": "bilinear",
+      "downscale_interpolation": "bilinear"
+    },
+    "mutations": [
+      {
+        "id": "rotation",
+        "label": "Rotation",
+        "enabled": true,
+        "params": {
+          "max_angle": 10,
+          "p": 0.7
+        }
+      },
+      {
+        "id": "zoom",
+        "label": "Zoom",
+        "enabled": false,
+        "params": {
+          "scale_min": 0.9,
+          "scale_max": 1.1,
+          "p": 0.5
+        }
+      },
+      {
+        "id": "brightness",
+        "label": "Luminosité",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      },
+      {
+        "id": "contrast",
+        "label": "Contraste",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      }
+    ],
+    "class_targets": {
+      "NORMAL": 1000,
+      "VIRUS": 1500
+    },
+    "balance": "none",
+    "label_mode": "normal_virus",
+    "seed": 42
+  },
+  {
+    "id": "0524eebc",
+    "name": "NormalVsVirus",
+    "created_at": "2026-06-28T20:25:32.401795+00:00",
+    "updated_at": "2026-06-28T20:25:32.401795+00:00",
+    "resize": {
+      "target_size": 512,
+      "square_crop": true,
+      "mode": "contain_pad",
+      "upscale_interpolation": "bilinear",
+      "downscale_interpolation": "bilinear"
+    },
+    "mutations": [
+      {
+        "id": "rotation",
+        "label": "Rotation",
+        "enabled": true,
+        "params": {
+          "max_angle": 10,
+          "p": 0.7
+        }
+      },
+      {
+        "id": "zoom",
+        "label": "Zoom",
+        "enabled": false,
+        "params": {
+          "scale_min": 0.9,
+          "scale_max": 1.1,
+          "p": 0.5
+        }
+      },
+      {
+        "id": "brightness",
+        "label": "Luminosité",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      },
+      {
+        "id": "contrast",
+        "label": "Contraste",
+        "enabled": true,
+        "params": {
+          "min": 0.85,
+          "max": 1.15,
+          "p": 0.6
+        }
+      }
+    ],
+    "class_targets": {
+      "NORMAL": 1600,
+      "VIRUS": 1600
+    },
+    "balance": "none",
+    "label_mode": "normal_virus",
+    "seed": 42
+  },
+  {
     "id": "84a0c496",
     "name": "FullMutationsOverVvsB",
     "created_at": "2026-06-28T12:57:12.151197+00:00",

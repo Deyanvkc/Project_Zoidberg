@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Database, HelpCircle, Layers3, Pencil, RefreshCw, Save, Trash2 } from "lucide-react";
 
@@ -8,7 +8,7 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Progress } from "@/shared/ui/progress";
 import { Select } from "@/shared/ui/select";
-import type { DataPreparationPreset, DatasetInspection, ModelBlueprint, MutationOption, PreparationProgress, PreparedDataset } from "@/shared/lib/types";
+import type { DataPreparationPreset, DatasetInspection, ModelBlueprint, MutationOption, PneumoniaLabelMode, PreparationProgress, PreparedDataset } from "@/shared/lib/types";
 import {
     createPreparedDataset,
     deletePreparationPreset,
@@ -39,7 +39,7 @@ export function DataPrepPage() {
     const [upscale, setUpscale] = useState("bilinear");
     const [downscale, setDownscale] = useState("bilinear");
     const [balance, setBalance] = useState<PreparedDataset["balance"]>("none");
-    const [labelMode, setLabelMode] = useState<"binary" | "subtype" | "trinary">("binary");
+    const [labelMode, setLabelMode] = useState<PneumoniaLabelMode>("binary");
     const [classTargets, setClassTargets] = useState<Record<string, string>>({});
     const [blueprints, setBlueprints] = useState<ModelBlueprint[]>([]);
     const [error, setError] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function DataPrepPage() {
         seed: 42,
     }), [balance, classTargets, downscale, mutations, labelMode, name, resizeMode, squareCrop, targetSize, upscale]);
 
-    const targetClassNames = ["NORMAL", "VIRUS", "BACTERIA"];
+    const targetClassNames = classTargetsForMode(labelMode);
 
     const refresh = useCallback(async () => {
         setError(null);
@@ -85,12 +85,12 @@ export function DataPrepPage() {
             } else {
                 setInspection(null);
                 // Extract error message if it's from our API fetch wrapper
-                const msg = statsResult.reason instanceof Error ? statsResult.reason.message : String(statsResult.reason);
+                const msg = statsResult.reason instanceof Error ?statsResult.reason.message : String(statsResult.reason);
                 setError(msg);
             }
 
             if (mutationResult.status === "fulfilled") {
-                setMutations((current) => current.length ? current : mutationResult.value.items);
+                setMutations((current) => current.length ?current : mutationResult.value.items);
             }
 
             if (presetResult.status === "fulfilled") {
@@ -101,7 +101,7 @@ export function DataPrepPage() {
                 setPrepared(preparedResult.value.items);
             }
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de charger les données.");
+            setError(cause instanceof Error ?cause.message : "Impossible de charger les données.");
         }
     }, []);
 
@@ -133,18 +133,18 @@ export function DataPrepPage() {
     const savePrepared = async () => {
         setError(null);
         setProcessing(true);
-        setPrepProgress({ status: "running", processed: 0, target: 0, percent: 0, message: "Preparation en cours..." });
+        setPrepProgress({ status: "running", processed: 0, target: 0, percent: 0, message: "Préparation en cours..." });
         try {
             const response = await createPreparedDataset(currentPayload());
             const next = [response.item, ...prepared.filter((item) => item.id !== response.item.id)];
             setPrepared(next);
             selectPrepared(response.item.id);
-            setPrepMessage(`Preparation sauvegardee : ${response.item.dataset_path ?? response.item.artifact_path ?? response.item.id}`);
+            setPrepMessage(`Préparation sauvegardée : ${response.item.dataset_path ?? response.item.artifact_path ?? response.item.id}`);
             setPrepProgress(await getPreparationProgress());
             setProcessing(false);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de sauvegarder la préparation.");
-            setPrepProgress((prev) => prev ? { ...prev, status: "error", message: "Preparation echouee." } : null);
+            setError(cause instanceof Error ?cause.message : "Impossible de sauvegarder la préparation.");
+            setPrepProgress((prev) => prev ?{ ...prev, status: "error", message: "Préparation échouée." } : null);
             setProcessing(false);
         }
     };
@@ -156,7 +156,7 @@ export function DataPrepPage() {
             setPrepPresets((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)]);
             setPrepMessage("Preset de reglages sauvegarde.");
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de sauvegarder le preset.");
+            setError(cause instanceof Error ?cause.message : "Impossible de sauvegarder le preset.");
         }
     };
 
@@ -171,7 +171,7 @@ export function DataPrepPage() {
         setLabelMode(preset.label_mode);
         setMutations((current) => current.map((mutation) => {
             const found = preset.mutations.find((m) => m.id === mutation.id);
-            return found ? found : { ...mutation, enabled: false };
+            return found ?found : { ...mutation, enabled: false };
         }));
         setClassTargets(
             Object.fromEntries(
@@ -187,11 +187,11 @@ export function DataPrepPage() {
         setError(null);
         try {
             const response = await renamePreparationPreset(preset.id, nextName);
-            setPrepPresets((items) => items.map((item) => item.id === preset.id ? response.item : item));
+            setPrepPresets((items) => items.map((item) => item.id === preset.id ?response.item : item));
             if (name === preset.name) setName(nextName);
-            setPrepMessage("Preset renomme.");
+            setPrepMessage("Preset renommé.");
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de renommer le preset.");
+            setError(cause instanceof Error ?cause.message : "Impossible de renommer le preset.");
         }
     };
 
@@ -202,7 +202,7 @@ export function DataPrepPage() {
             setPrepPresets((items) => items.filter((item) => item.id !== id));
             setPrepMessage("Preset supprime.");
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de supprimer le preset.");
+            setError(cause instanceof Error ?cause.message : "Impossible de supprimer le preset.");
         }
     };
 
@@ -212,33 +212,33 @@ export function DataPrepPage() {
             await deletePreparedDataset(id);
             setPrepared((items) => items.filter((item) => item.id !== id));
             if (selectedId === id) selectPrepared("");
-            setPrepMessage("Preparation supprimee.");
+            setPrepMessage("Préparation supprimée.");
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de supprimer la préparation.");
+            setError(cause instanceof Error ?cause.message : "Impossible de supprimer la préparation.");
         }
     };
 
     const renamePrepared = async (item: PreparedDataset) => {
-        const nextName = window.prompt("Nouveau nom de la preparation", item.name)?.trim();
+        const nextName = window.prompt("Nouveau nom de la préparation", item.name)?.trim();
         if (!nextName || nextName === item.name) return;
         setError(null);
         try {
             const response = await renamePreparedDataset(item.id, nextName);
-            setPrepared((items) => items.map((current) => current.id === item.id ? response.item : current));
-            setPrepMessage("Preparation renommee.");
+            setPrepared((items) => items.map((current) => current.id === item.id ?response.item : current));
+            setPrepMessage("Préparation renommée.");
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Impossible de renommer la preparation.");
+            setError(cause instanceof Error ?cause.message : "Impossible de renommer la préparation.");
         }
     };
 
     const toggleMutation = (id: string) => {
-        setMutations((items) => items.map((item) => item.id === id ? { ...item, enabled: !item.enabled } : item));
+        setMutations((items) => items.map((item) => item.id === id ?{ ...item, enabled: !item.enabled } : item));
     };
 
     const updateMutationParam = (id: string, paramKey: string, value: number) => {
         setMutations((items) => items.map((item) =>
             item.id === id
-                ? { ...item, params: { ...item.params, [paramKey]: value } }
+                ?{ ...item, params: { ...item.params, [paramKey]: value } }
                 : item
         ));
     };
@@ -246,7 +246,7 @@ export function DataPrepPage() {
     const setClassTarget = (className: string, value: string) => {
         setClassTargets((current) => ({
             ...current,
-            [className]: value === "" ? "" : String(Math.max(0, Number(value) || 0)),
+            [className]: value === "" ?"" : String(Math.max(0, Number(value) || 0)),
         }));
     };
 
@@ -260,10 +260,10 @@ export function DataPrepPage() {
                 <CardContent className="grid gap-4">
                     <div className="flex flex-wrap items-center gap-2">
                         <Button onClick={() => void refresh()} variant="secondary"><RefreshCw className="h-4 w-4" /> Rafraîchir</Button>
-                        {selected ? <span className="text-sm text-muted-foreground">Préparation active : <strong>{selected.name}</strong></span> : null}
+                        {selected ?<span className="text-sm text-muted-foreground">Préparation active : <strong>{selected.name}</strong></span> : null}
                     </div>
-                    {error ? <div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">{error}</div> : null}
-                    {inspection ? <StatsGrid inspection={inspection} /> : <p className="text-sm text-muted-foreground">Chargement des statistiques...</p>}
+                    {error ?<div className="rounded-md border border-rose-300 bg-rose-100 px-3 py-2 text-sm text-rose-800">{error}</div> : null}
+                    {inspection ?<StatsGrid inspection={inspection} /> : <p className="text-sm text-muted-foreground">Chargement des statistiques...</p>}
                 </CardContent>
             </Card>
 
@@ -290,20 +290,16 @@ export function DataPrepPage() {
                                     { value: "stretch", label: "Étirement" },
                                 ]} />
                             </Field>
-                            <Field label="Classes" hint="Nombre de sorties du modele. 2 classes separe NORMAL et PNEUMONIA. 3 classes separe NORMAL, VIRUS et BACTERIA quand les noms de fichiers permettent ce sous-typage.">
-                                <Select value={labelMode} onChange={(event) => setLabelMode(event.target.value as any)} options={[
-                                    { value: "binary", label: "NORMAL vs PNEUMONIA" },
-                                    { value: "subtype", label: "VIRUS vs BACTERIA" },
-                                    { value: "trinary", label: "NORMAL vs VIRUS vs BACTÉRIE" },
-                                ]} />
+                            <Field label="Comparaison" hint="Choisit la tâche de classification préparée : NORMAL contre un sous-type, VIRUS contre BACTERIA, trois classes séparées, ou NORMAL contre toutes les pneumonies.">
+                                <Select value={labelMode} onChange={(event) => setLabelMode(event.target.value as PneumoniaLabelMode)} options={labelModeOptions()} />
                             </Field>
                             <Field label="Upscaling" hint="Methode utilisee quand une image source est plus petite que la taille cible et doit etre agrandie. Bilinear est un compromis stable ; Lanczos peut etre plus net.">
                                 <Select value={upscale} onChange={(event) => setUpscale(event.target.value)} options={interpolationOptions()} />
                             </Field>
-                            <Field label="Downscaling" hint="Methode utilisee quand une image source est plus grande que la taille cible et doit etre reduite. Lanczos preserve souvent mieux les details fins ; bilinear est plus rapide.">
+                            <Field label="Downscaling" hint="Methode utilisee quand une image source est plus grande que la taille cible et doit etre réduite. Lanczos preserve souvent mieux les details fins ; bilinear est plus rapide.">
                                 <Select value={downscale} onChange={(event) => setDownscale(event.target.value)} options={interpolationOptions()} />
                             </Field>
-                            <Field label="Équilibrage" hint="Strategie pour limiter le desequilibre entre classes. Oversample duplique la classe minoritaire, undersample reduit la majoritaire, class_weight garde les images mais pondere l'erreur.">
+                            <Field label="Équilibrage" hint="Stratégie pour limiter le déséquilibre entre classes. Oversample duplique la classe minoritaire, undersample réduit la majoritaire, class_weight garde les images mais pondère l'erreur.">
                                 <Select value={balance} onChange={(event) => setBalance(event.target.value as PreparedDataset["balance"])} options={[
                                     { value: "none", label: "Aucun" },
                                     { value: "oversample", label: "Oversample" },
@@ -314,12 +310,12 @@ export function DataPrepPage() {
                         </div>
 
                         <div className="grid gap-2">
-                            <InlineLabel label="Mutations disponibles" hint="Transformations aleatoires appliquees uniquement aux images d'entrainement pour rendre le modele plus robuste. Elles ne doivent pas etre appliquees au test ni a la validation." />
+                            <InlineLabel label="Mutations disponibles" hint="Transformations aléatoires appliquées uniquement aux images d'entraînement pour rendre le modèle plus robuste. Elles ne doivent pas être appliquées au test ni à la validation." />
                             <div className="grid gap-2 md:grid-cols-2">
                                 {mutations.map((mutation) => (
                                     <div
                                         key={mutation.id}
-                                        className={`rounded-md border px-3 py-2 text-left transition-colors ${mutation.enabled ? "border-primary bg-primary/10" : "border-border bg-background"}`}
+                                        className={`rounded-md border px-3 py-2 text-left transition-colors ${mutation.enabled ?"border-primary bg-primary/10" : "border-border bg-background"}`}
                                     >
                                         <div className="flex items-center gap-2 cursor-pointer" onClick={() => toggleMutation(mutation.id)}>
                                             <input type="checkbox" checked={mutation.enabled} readOnly className="h-4 w-4 cursor-pointer" />
@@ -335,7 +331,7 @@ export function DataPrepPage() {
                                                         <label className="text-xs text-muted-foreground capitalize">{key}</label>
                                                         <Input
                                                             type="number"
-                                                            step={["p", "min", "max"].includes(key) ? 0.05 : 1}
+                                                            step={["p", "min", "max"].includes(key) ?0.05 : 1}
                                                             value={value as number}
                                                             onChange={(e) => updateMutationParam(mutation.id, key, parseFloat(e.target.value) || 0)}
                                                             className="h-8 text-sm"
@@ -373,9 +369,9 @@ export function DataPrepPage() {
                         <div className="flex flex-wrap items-center gap-3">
                             <Button onClick={() => void savePreset()} variant="secondary"><Save className="h-4 w-4" /> Sauvegarder le preset</Button>
                             <Button onClick={() => void savePrepared()} disabled={processing}><Save className="h-4 w-4" /> Generer les images et selectionner</Button>
-                            {prepMessage ? <span className="text-sm text-muted-foreground">{prepMessage}</span> : null}
+                            {prepMessage ?<span className="text-sm text-muted-foreground">{prepMessage}</span> : null}
                         </div>
-                        {prepProgress ? (
+                        {prepProgress ?(
                             <div className="grid gap-2 rounded-md border border-border p-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                                     <span className="text-muted-foreground">{prepProgress.message}</span>
@@ -384,7 +380,7 @@ export function DataPrepPage() {
                                     </span>
                                 </div>
                                 <Progress value={prepProgress.percent} />
-                                {prepProgress.current_path ? (
+                                {prepProgress.current_path ?(
                                     <p className="truncate font-mono text-xs text-muted-foreground">{prepProgress.current_path}</p>
                                 ) : null}
                             </div>
@@ -395,21 +391,21 @@ export function DataPrepPage() {
                 <Card>
                     <CardHeader>
                         <CardTitle>Presets de reglages</CardTitle>
-                        <CardDescription>Configurations sauvegardees sans images generees.</CardDescription>
+                        <CardDescription>Configurations sauvegardées sans images générées.</CardDescription>
                     </CardHeader>
                     <CardContent className="grid gap-2">
-                        {prepPresets.length === 0 ? <p className="text-sm text-muted-foreground">Aucun preset sauvegarde.</p> : prepPresets.map((preset) => (
+                        {prepPresets.length === 0 ?<p className="text-sm text-muted-foreground">Aucun preset sauvegarde.</p> : prepPresets.map((preset) => (
                             <div key={preset.id} className="rounded-md border border-border p-3">
                                 <div className="flex items-start justify-between gap-2">
                                     <button type="button" className="min-w-0 text-left" onClick={() => loadPreset(preset)}>
                                         <p className="truncate text-sm font-medium">{preset.name}</p>
                                         <p className="font-mono text-xs text-muted-foreground">
-                                            {preset.id} Â· {String(preset.resize.target_size ?? "-")}px Â· {preset.resize.square_crop ? "crop 1:1 Â· " : ""}{preset.balance}
+                                            {preset.id} · {String(preset.resize.target_size ?? "-")}px · {preset.resize.square_crop ?"crop 1:1 · " : ""}{preset.balance}
                                         </p>
                                         <p className="text-xs text-muted-foreground">
                                             {preset.mutations.filter((mutation) => mutation.enabled).length} mutations actives
                                         </p>
-                                        {preset.class_targets && Object.keys(preset.class_targets).length ? (
+                                        {preset.class_targets && Object.keys(preset.class_targets).length ?(
                                             <p className="text-xs text-muted-foreground">
                                                 cibles {Object.entries(preset.class_targets).map(([key, value]) => `${key}:${value}`).join(", ")}
                                             </p>
@@ -431,29 +427,29 @@ export function DataPrepPage() {
 
                 <Card>
                     <CardHeader>
-                        <CardTitle>Images preparees</CardTitle>
-                        <CardDescription>Datasets deja generes sur disque et selectionnables pour l'entrainement.</CardDescription>
+                        <CardTitle>Images préparées</CardTitle>
+                        <CardDescription>Datasets déjà générés sur disque et sélectionnables pour l'entraînement.</CardDescription>
                     </CardHeader>
                     <CardContent className="grid gap-2">
-                        {prepared.length === 0 ? <p className="text-sm text-muted-foreground">Aucune image preparee.</p> : prepared.map((item) => (
-                            <div key={item.id} className={`rounded-md border p-3 ${item.id === selectedId ? "border-primary bg-primary/10" : "border-border"}`}>
+                        {prepared.length === 0 ?<p className="text-sm text-muted-foreground">Aucune image préparée.</p> : prepared.map((item) => (
+                            <div key={item.id} className={`rounded-md border p-3 ${item.id === selectedId ?"border-primary bg-primary/10" : "border-border"}`}>
                                 <div className="flex items-start justify-between gap-2">
                                     <button type="button" className="text-left" onClick={() => selectPrepared(item.id)}>
                                         <p className="text-sm font-medium">{item.name}</p>
-                                        {item.dataset_path ? <p className="font-mono text-[11px] text-muted-foreground">{item.dataset_path}</p> : null}
-                                        {item.process_stats ? <p className="text-xs text-muted-foreground">{item.process_stats.total_output_images ?? 0} images traitees</p> : null}
-                                        {item.process_stats?.subtype_counts?.train ? (
+                                        {item.dataset_path ?<p className="font-mono text-[11px] text-muted-foreground">{item.dataset_path}</p> : null}
+                                        {item.process_stats ?<p className="text-xs text-muted-foreground">{item.process_stats.total_output_images ?? 0} images traitées</p> : null}
+                                        {item.process_stats?.subtype_counts?.train ?(
                                             <p className="text-xs text-muted-foreground">
                                                 train {["NORMAL", "VIRUS", "BACTERIA"].map((key) => `${key}:${item.process_stats?.subtype_counts?.train?.[key] ?? 0}`).join(", ")}
                                             </p>
                                         ) : null}
-                                        {item.class_targets && Object.keys(item.class_targets).length ? (
+                                        {item.class_targets && Object.keys(item.class_targets).length ?(
                                             <p className="text-xs text-muted-foreground">
                                                 cibles {Object.entries(item.class_targets).map(([key, value]) => `${key}:${value}`).join(", ")}
                                             </p>
                                         ) : null}
                                         <p className="font-mono text-xs text-muted-foreground">
-                                            {item.id} · {String(item.resize.target_size ?? "-")}px · {item.resize.square_crop ? "crop 1:1 · " : ""}{item.balance}
+                                            {item.id} · {String(item.resize.target_size ?? "-")}px · {item.resize.square_crop ?"crop 1:1 · " : ""}{item.balance}
                                         </p>
                                     </button>
                                     <div className="flex shrink-0 gap-2">
@@ -491,14 +487,14 @@ function StatsGrid({ inspection }: { inspection: DatasetInspection }) {
             <Stat label="Racine" value={inspection.root} />
             <Stat label="Résolution moyenne" value={`${inspection.width.mean ?? "-"} x ${inspection.height.mean ?? "-"}`} />
             <Stat label="Illisibles" value={inspection.unreadable.length} />
-            <Stat label="Splits" value={Object.entries(inspection.by_split).map(([k, v]) => `${k}:${v}`).join(" · ")} />
-            <Stat label="Classes" value={Object.entries(inspection.by_class).map(([k, v]) => `${k}:${v}`).join(" · ")} />
+            <Stat label="Splits" value={Object.entries(inspection.by_split).map(([k, v]) => `${k}:${v}`).join(" ? ")} />
+            <Stat label="Classes" value={Object.entries(inspection.by_class).map(([k, v]) => `${k}:${v}`).join(" ? ")} />
             <Stat label="Sous-types pneumonia" value={["VIRUS", "BACTERIA", "UNKNOWN"].map((key) => `${key}:${inspection.by_subtype?.[key] ?? 0}`).join(" · ")} />
             <Stat label="Train sous-types" value={["NORMAL", "VIRUS", "BACTERIA"].map((key) => `${key}:${inspection.by_split_subtype?.train?.[key] ?? 0}`).join(" · ")} />
             <Stat label="Val sous-types" value={["NORMAL", "VIRUS", "BACTERIA"].map((key) => `${key}:${inspection.by_split_subtype?.val?.[key] ?? 0}`).join(" · ")} />
             <Stat label="Test sous-types" value={["NORMAL", "VIRUS", "BACTERIA"].map((key) => `${key}:${inspection.by_split_subtype?.test?.[key] ?? 0}`).join(" · ")} />
-            <Stat label="Modes" value={Object.entries(inspection.modes).map(([k, v]) => `${k}:${v}`).join(" · ") || "-"} />
-            <Stat label="Résolutions fréquentes" value={inspection.common_resolutions.slice(0, 3).map((r) => `${r.resolution} (${r.count})`).join(" · ") || "-"} />
+            <Stat label="Modes" value={Object.entries(inspection.modes).map(([k, v]) => `${k}:${v}`).join(" ? ") || "-"} />
+            <Stat label="Résolutions fréquentes" value={inspection.common_resolutions.slice(0, 3).map((r) => `${r.resolution} (${r.count})`).join(" ? ") || "-"} />
         </div>
     );
 }
@@ -520,7 +516,7 @@ function InlineLabel({ label, hint }: { label: string; hint?: string }) {
     return (
         <div className="flex items-center gap-1">
             <Label>{label}</Label>
-            {hint ? <Hint text={hint} /> : null}
+            {hint ?<Hint text={hint} /> : null}
         </div>
     );
 }
@@ -551,24 +547,41 @@ function interpolationOptions() {
     ];
 }
 
+function labelModeOptions(): Array<{ value: PneumoniaLabelMode; label: string }> {
+    return [
+        { value: "normal_virus", label: "NORMAL vs VIRUS" },
+        { value: "normal_bacteria", label: "NORMAL vs BACTERIA" },
+        { value: "subtype", label: "VIRUS vs BACTERIA" },
+        { value: "trinary", label: "NORMAL vs VIRUS vs BACTERIA" },
+        { value: "binary", label: "NORMAL vs PNEUMONIA" },
+    ];
+}
+
+function classTargetsForMode(labelMode: PneumoniaLabelMode) {
+    if (labelMode === "normal_virus") return ["NORMAL", "VIRUS"];
+    if (labelMode === "normal_bacteria") return ["NORMAL", "BACTERIA"];
+    if (labelMode === "subtype") return ["VIRUS", "BACTERIA"];
+    return ["NORMAL", "VIRUS", "BACTERIA"];
+}
+
 function mutationHint(id: string) {
     const hints: Record<string, string> = {
         rotation: "Tourne legerement l'image pour rendre le modele moins sensible a l'orientation du patient ou du cadrage.",
         brightness: "Modifie la luminosite pour simuler des radios plus claires ou plus sombres.",
         contrast: "Modifie le contraste pour rendre le modele moins fragile aux differences d'appareils ou d'exposition.",
     };
-    return hints[id] ?? "Mutation optionnelle appliquee seulement aux images d'entrainement.";
+    return hints[id] ?? "Mutation optionnelle appliquée seulement aux images d'entraînement.";
 }
 
 function BlueprintCard({ blueprint }: { blueprint: ModelBlueprint }) {
     return (
         <div className="rounded-md border border-border p-3">
             <p className="text-sm font-semibold uppercase">{blueprint.algorithm}</p>
-            <p className="mt-1 text-xs text-muted-foreground">Entrée {blueprint.input_size}px · {blueprint.n_classes} classes · {blueprint.node_count} noeuds/unités</p>
+            <p className="mt-1 text-xs text-muted-foreground">Entr?e {blueprint.input_size}px ? {blueprint.n_classes} classes ? {blueprint.node_count} noeuds/unit?s</p>
             <div className="mt-3 grid gap-1">
                 {blueprint.layers.map((layer, index) => (
                     <div key={index} className="rounded border border-border/70 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-                        {Object.entries(layer).map(([key, value]) => `${key}:${value}`).join(" · ")}
+                        {Object.entries(layer).map(([key, value]) => `${key}:${value}`).join(" ? ")}
                     </div>
                 ))}
             </div>
