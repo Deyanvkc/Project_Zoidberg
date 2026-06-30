@@ -46,3 +46,6 @@ grading-criteria.txt
 **/.kaggle/kaggle.json
 *.pem
 *.key
+
+# Visual brainstorming companion (mockups)
+.superpowers/

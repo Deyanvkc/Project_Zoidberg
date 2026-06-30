@@ -445,6 +445,7 @@ class TrainingManager:
         test_ds, test_indices = _streaming_split(
             data / "test", image_size, label_mode, test_limit, False, None, 42
         )
+        train_indices = self._cap_decode_indices(image_size, train_indices, _flog)
         with self._lock:
             self._set_status_locked("running", "Entraînement streaming batché")
             self._set_step_progress_locked(
@@ -676,21 +677,36 @@ class TrainingManager:
         if p.suffix != ".json":
             p = p.with_suffix(".json")
         p.parent.mkdir(parents=True, exist_ok=True)
-        m = net.model
         if algorithm == "baseline":
             payload = {
                 "format_version": 1, "model_type": "baseline", "input_size": input_size,
-                "w": [float(v) for v in m.w], "b": float(m.b),
+                "w": net.w.tolist(), "b": float(net.b),
             }
         else:
             payload = {
                 "format_version": 1, "model_type": "mlp", "input_size": input_size,
-                "hidden": int(m.neurones), "hidden_activation": m.hidden_activation,
-                "W1": [[float(v) for v in row] for row in m.W1], "B1": [float(v) for v in m.B1],
-                "W2": [float(v) for v in m.W2], "B2": float(m.B2),
+                "hidden": int(net.hidden), "hidden_activation": net.hidden_activation,
+                "W1": net.W1.tolist(), "B1": net.B1.tolist(),
+                "W2": net.W2.tolist(), "B2": float(net.B2),
             }
         p.write_text(_json.dumps(payload))
         return str(p)
+
+    def _cap_decode_indices(self, image_size: int, indices, flog) -> list:
+        """Plafonne le nombre d'images décodées d'après le BUDGET RÉEL (sur le
+        nombre d'images réellement indexées, pas une constante) : image_size² × N.
+
+        Évite que des datasets étendus (ex. 38k images à 128px ≈ 0.6 Gpx) saturent
+        la RAM/GPU même quand le garde-fou au niveau worker (basé sur une constante)
+        ne s'est pas déclenché."""
+        budget = 500_000_000
+        cap = max(1, budget // max(image_size * image_size, 1))
+        indices = list(indices)
+        if len(indices) > cap:
+            flog(f"[guard] {image_size}px × {len(indices)} images dépasse le budget de décodage ; "
+                 f"plafonné à {cap}. Baisse l'image_size ou fixe un train_limit plus petit.")
+            return indices[:cap]
+        return indices
 
     def _run_simple_pneumonia_training(self, *, algorithm, mlp_hidden_size, image_size,
                                        augment, balance, label_mode, total_epochs,
@@ -743,32 +759,54 @@ class TrainingManager:
             data / "train", image_size, label_mode, train_limit, augment, bal, 42)
         test_ds, test_indices = _streaming_split(
             data / "test", image_size, label_mode, test_limit, False, None, 42)
-        with self._lock:
-            self._set_step_progress_locked(
-                "preparation", 1,
-                f"Index prêt : train={len(train_indices)} images ; test={len(test_indices)} images.")
-            self._set_step_locked("training", "running", "Entraînement par mini-batch.")
-        self._emit("state", message="Index des images prêt.")
+        train_indices = self._cap_decode_indices(image_size, train_indices, _flog)
+        # Décodage UNIQUE en mémoire : ces modèles vectorisés réutilisent les
+        # mêmes vecteurs à chaque époque -> pas de re-décodage JPEG par époque
+        # (c'était le vrai goulot d'étranglement, pas le calcul).
+        def _decode_all(ds, indices, phase, pct_to):
+            xs: list = []
+            ys: list = []
+            for Xb, yb, done, total in _iter_split_batches(ds, indices, 256, phase):
+                if self._stop_flag and self._stop_flag.is_set():
+                    break
+                xs.append(_np.asarray(Xb, dtype="float32").reshape(len(yb), -1))
+                ys.append(_np.asarray(yb))
+                with self._lock:
+                    self._set_step_progress_locked(
+                        "preparation", int(done / max(total, 1) * pct_to),
+                        f"Décodage {phase} {done}/{total}.")
+            if not xs:
+                return _np.empty((0, input_size), dtype="float32"), _np.empty((0,))
+            return _np.concatenate(xs, axis=0), _np.concatenate(ys, axis=0)
 
         net = (BaselineWrapper(input_size=input_size) if algorithm == "baseline"
                else MLPWrapper(input_size=input_size, mlp_hidden_size=mlp_hidden_size))
-        _flog(f"[simple] streaming train={len(train_indices)} test={len(test_indices)} - go")
+        Xtr, ytr = _decode_all(train_ds, train_indices, "train", 85)
+        Xte, yte = _decode_all(test_ds, test_indices, "test", 100)
+        with self._lock:
+            self._set_step_locked("preparation", "completed", "Décodage terminé (en mémoire).")
+            self._set_step_locked("training", "running", "Entraînement par mini-batch.")
+        _flog(f"[simple] décodé train={len(Xtr)} test={len(Xte)} en mémoire - go")
+        self._emit("state", message="Décodage terminé.")
 
+        rng = _np.random.default_rng(42)
         best_acc = -1.0
         lr = float(learning_rate)
+        n = len(Xtr)
         for ep in range(total_epochs):
             if self._stop_flag and self._stop_flag.is_set():
                 break
             t0 = _t.monotonic()
+            order = rng.permutation(n) if n else _np.empty((0,), dtype=int)
             train_loss_sum = 0.0
-            train_seen = 0
-            for Xb, yb, done, total in _iter_split_batches(train_ds, train_indices, batch_size, "train"):
+            for start in range(0, n, batch_size):
                 if self._stop_flag and self._stop_flag.is_set():
                     break
-                loss_batch = float(net.train_step(Xb, yb, lr))
-                train_loss_sum += loss_batch * len(yb)
-                train_seen += len(yb)
-                global_pct = int(((ep + (done / max(total, 1))) / max(total_epochs, 1)) * 100)
+                sel = order[start:start + batch_size]
+                loss_batch = float(net.train_step(Xtr[sel], ytr[sel], lr))
+                train_loss_sum += loss_batch * len(sel)
+                done = min(start + batch_size, n)
+                global_pct = int(((ep + (done / max(n, 1))) / max(total_epochs, 1)) * 100)
                 with self._lock:
                     self._session["current_epoch"] = ep + 1
                     self._session["current_step"] = done
@@ -776,21 +814,11 @@ class TrainingManager:
                     self._session["progress_pct"] = global_pct
                     self._set_step_progress_locked(
                         "training", global_pct,
-                        f"Epoch {ep + 1}/{total_epochs}: batch {done}/{total}, loss={loss_batch:.4f}.")
-                if done == total or done % max(batch_size * 10, 1) == 0:
-                    self._emit("state", message=f"Train {done}/{total}")
+                        f"Epoch {ep + 1}/{total_epochs}: {done}/{n}, loss={loss_batch:.4f}.")
 
-            correct = 0
-            test_seen = 0
-            for Xb, yb, _done, _total in _iter_split_batches(
-                    test_ds, test_indices, max(batch_size, 32), "test"):
-                proba = _np.asarray(net.forward(Xb))
-                correct += int((proba.argmax(axis=1) == _np.asarray(yb)).sum())
-                test_seen += len(yb)
-
-            acc = float(correct / max(test_seen, 1))
-            loss = float(train_loss_sum / max(train_seen, 1))
-            speed = train_seen / max(_t.monotonic() - t0, 1e-9)
+            acc = float((_np.asarray(net.forward(Xte)).argmax(axis=1) == yte).mean()) if len(Xte) else 0.0
+            loss = float(train_loss_sum / max(n, 1))
+            speed = n / max(_t.monotonic() - t0, 1e-9)
             with self._lock:
                 self._session["completed_epochs"] = ep + 1
                 self._session["epoch_losses"].append(loss)
@@ -858,6 +886,7 @@ class TrainingManager:
         _flog(f"[cascade:{stage_name}] décodage ({label_mode})…")
         train_ds, train_idx = _streaming_split(data / "train", image_size, label_mode, train_limit, augment, bal, 42)
         test_ds, test_idx = _streaming_split(data / "test", image_size, label_mode, test_limit, False, None, 42)
+        train_idx = self._cap_decode_indices(image_size, train_idx, _flog)
         _flog(f"[cascade:{stage_name}] train={len(train_idx)} test={len(test_idx)} images")
 
         net = build_fast_pneumonia_net(image_size, 2, device=device)
@@ -1057,6 +1086,8 @@ class TrainingManager:
             ds, idx = _streaming_split(
                 data / split, image_size, label_mode, lim, aug,
                 bal if split == "train" else None, 42)
+            if split == "train":
+                idx = self._cap_decode_indices(image_size, idx, _flog)
             xs: list = []
             ys: list[int] = []
             for Xb, yb, done, total in _iter_split_batches(ds, idx, 64, split):

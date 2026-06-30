@@ -43,6 +43,14 @@ C'est avec **CuPy sur un RTX 3050** que le CNN de production a été entraîné 
 
 ## Conséquences
 
+- **Portée de l'accélération** : le GPU (CuPy) n'accélère que les modèles
+  **convolutifs** — le CNN et la cascade hiérarchique (qui empile deux CNN). Les
+  autres modèles du projet (régression logistique, MLP, SOM) sont des
+  implémentations NumPy/Python légères, exécutées sur **CPU** : le MLP et la
+  baseline sont vectorisés NumPy (rapides), la SOM travaille sur des vecteurs
+  réduits par PCA (50 dim). Un portage GPU n'y apporterait quasi rien — on place
+  l'accélération là où le calcul est lourd (la convolution). Dans le dashboard,
+  le sélecteur de moteur est désactivé pour ces trois modèles.
 - CuPy n'est **pas** épinglé en dépendance ferme : un wheel CUDA inadapté casse
   l'environnement. Il est documenté comme backend optionnel, à installer
   manuellement (`pip install "cupy-cuda12x[ctk]"`) — voir `requirements.txt`

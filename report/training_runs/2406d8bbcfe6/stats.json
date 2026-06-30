@@ -1,0 +1,77 @@
+{
+  "id": "2406d8bbcfe6",
+  "created_at": "2026-06-29T13:10:32.292498+00:00",
+  "name": "checkpoints/test/som_smoke",
+  "algorithm": "som",
+  "backend": "numpy",
+  "dataset": "pneumonia",
+  "prepared_dataset_id": null,
+  "image_size": 32,
+  "n_classes": null,
+  "epochs": 5,
+  "batch_size": 1,
+  "learning_rate": 0.3,
+  "best_accuracy": 0.72,
+  "final_accuracy": 0.72,
+  "final_loss": 2.5688627066083574,
+  "duration_sec": null,
+  "save_path": "checkpoints/test/som_smoke",
+  "epoch_losses": [
+    3.1212160720335875,
+    2.9079538207709437,
+    2.82027245690066,
+    2.6928944514350706,
+    2.5688627066083574
+  ],
+  "epoch_accuracies": [
+    0.72
+  ],
+  "settings": {
+    "completed_epochs": 5,
+    "last_step": 0,
+    "total_epochs": 5,
+    "epoch_losses": [
+      3.1212160720335875,
+      2.9079538207709437,
+      2.82027245690066,
+      2.6928944514350706,
+      2.5688627066083574
+    ],
+    "epoch_accuracies": [
+      0.72
+    ],
+    "step_losses": [],
+    "step_accuracies": [],
+    "log_lines": [
+      "[start] backend=numpy epochs=0->5 lr=0.3 lr_decay=1.0 train_limit=300 test_limit=100 step=0",
+      "[som] carte 8x8, PCA=20, image_size=32",
+      "[som] train=300 test=100 — PCA fit…",
+      "[som] epoch 1/5 quantization_error=3.1212",
+      "[som] epoch 2/5 quantization_error=2.9080",
+      "[som] epoch 3/5 quantization_error=2.8203",
+      "[som] epoch 4/5 quantization_error=2.6929",
+      "[som] epoch 5/5 quantization_error=2.5689",
+      "[som] exactitude (vote majoritaire) sur test = 72.00%",
+      "[som] sauvegardée -> checkpoints\\test\\som_smoke.json (+ PCA _pca.json)"
+    ],
+    "best_epoch_loss": Infinity,
+    "patience_counter": 0,
+    "backend_name": "numpy",
+    "algorithm": "som",
+    "dataset": "pneumonia",
+    "learning_rate": 0.3,
+    "lr_decay": 1.0,
+    "train_limit": 300,
+    "test_limit": 100,
+    "save_path": "checkpoints/test/som_smoke",
+    "checkpoint_every": 0,
+    "early_stop_patience": 0,
+    "lr_reduce_patience": 0,
+    "lr_reduce_factor": 0.5,
+    "batch_size": 1,
+    "shuffle": true,
+    "prepared_dataset_id": null,
+    "pneumonia_image_size": 32,
+    "pneumonia_label_mode": "binary"
+  }
+}

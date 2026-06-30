@@ -15,7 +15,7 @@
 | **Dataset** | Chest X-Ray Pneumonia (Kaggle) — 5 856 images, déséquilibré (~74 % PNEUMONIA). |
 | **Contrainte** | **From-scratch numpy** : pas de PyTorch / TensorFlow / scikit-learn pour les modèles. |
 | **Algorithmes** | Régression Logistique, MLP, **CNN** (modèle retenu), cascade hiérarchique 3 classes, SOM (bonus). |
-| **Accélération** | Backend GPU **CuPy** (im2col + GEMM) — entraînement CNN en ~2 min sur RTX 3050. |
+| **Accélération** | Backend GPU **CuPy** (im2col + GEMM) pour les modèles **convolutifs** (CNN, Cascade) — ~2 min sur RTX 3050. MLP / Baseline / SOM tournent sur **CPU** (NumPy/Python from-scratch, calcul léger). |
 | **Métrique clé** | **Rappel PNEUMONIA d'abord** (coût asymétrique : rater un malade ≫ fausse alerte). |
 | **Détection (rappel pneumonie)** | **0,97–0,98** au seuil réglé — c'est la vraie « détection ». |
 | **Accuracy** | **83 %** sur le split officiel (difficile) · **~95–97 %** en re-split in-distribution (voir §5). |
@@ -172,6 +172,15 @@ committées (`report/*.json`), rapport HTML auto-généré.
 **« Quelle métrique pour un usage médical ? »**
 → Rappel PNEUMONIA d'abord (coût d'un faux négatif), puis précision/F1 macro, ROC-AUC
 en contrôle indépendant du seuil. Détail : METRICS.md.
+
+**« Est-ce que tous les modèles utilisent le GPU ? »**
+→ Non, et c'est volontaire. Le GPU (CuPy) n'accélère que les modèles **convolutifs**
+(CNN, Cascade), où le calcul est lourd (im2col + GEMM). MLP, Baseline et SOM sont des
+modèles NumPy/Python from-scratch dont les calculs sont légers — le MLP et la Baseline
+sont **vectorisés en NumPy** (rapides sur CPU), et la SOM tourne sur des vecteurs réduits
+par PCA (50 dimensions). Un portage GPU n'apporterait quasi rien pour ces trois-là : on
+met l'accélération là où elle compte. Dans le dashboard, le sélecteur « Moteur de calcul »
+est d'ailleurs désactivé pour ces modèles (il n'a pas d'effet).
 
 ---
 

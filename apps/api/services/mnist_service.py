@@ -319,15 +319,15 @@ def _evaluate_special_model(kind, path, dataset, test_limit, pneumonia_image_siz
     img = int(round(input_size ** 0.5))
     if kind == "baseline":
         net = BaselineWrapper(input_size=input_size)
-        net.model.w = [float(v) for v in payload["w"]]
-        net.model.b = float(payload["b"])
+        net.w = np.asarray(payload["w"], dtype=np.float64)
+        net.b = float(payload["b"])
     else:
         net = MLPWrapper(input_size=input_size, mlp_hidden_size=int(payload["hidden"]),
                          hidden_activation=payload.get("hidden_activation", "sigmoid"))
-        net.model.W1 = [[float(v) for v in row] for row in payload["W1"]]
-        net.model.B1 = [float(v) for v in payload["B1"]]
-        net.model.W2 = [float(v) for v in payload["W2"]]
-        net.model.B2 = float(payload["B2"])
+        net.W1 = np.asarray(payload["W1"], dtype=np.float64)
+        net.B1 = np.asarray(payload["B1"], dtype=np.float64)
+        net.W2 = np.asarray(payload["W2"], dtype=np.float64)
+        net.B2 = float(payload["B2"])
     test_dataset, test_labels = load_pneumonia_test_subset(limit, img)
     y_proba = [float(net.predict(x)[0][1]) for x in test_dataset]
     y_pred = [1 if p >= 0.5 else 0 for p in y_proba]

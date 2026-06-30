@@ -1,0 +1,71 @@
+{
+  "id": "4975c419b184",
+  "created_at": "2026-06-29T12:17:04.990307+00:00",
+  "name": "checkpoints/test/cascade_smoke",
+  "algorithm": "hierarchical",
+  "backend": "numpy",
+  "dataset": "pneumonia",
+  "prepared_dataset_id": null,
+  "image_size": 64,
+  "n_classes": null,
+  "epochs": 2,
+  "batch_size": 16,
+  "learning_rate": 0.01,
+  "best_accuracy": 0.6875,
+  "final_accuracy": 0.5875,
+  "final_loss": 0.7957981324195862,
+  "duration_sec": null,
+  "save_path": "checkpoints/test/cascade_smoke",
+  "epoch_losses": [
+    0.6832804385821024,
+    0.7957981324195862
+  ],
+  "epoch_accuracies": [
+    0.6875,
+    0.5875
+  ],
+  "settings": {
+    "completed_epochs": 2,
+    "last_step": 0,
+    "total_epochs": 2,
+    "epoch_losses": [
+      0.6832804385821024,
+      0.7957981324195862
+    ],
+    "epoch_accuracies": [
+      0.6875,
+      0.5875
+    ],
+    "step_losses": [],
+    "step_accuracies": [],
+    "log_lines": [
+      "[start] backend=numpy epochs=0->1 lr=0.01 lr_decay=1.0 train_limit=150 test_limit=80 step=0",
+      "[cascade:stage1] décodage (binary)…",
+      "[cascade:stage1] train=150 test=80 images",
+      "[cascade:stage1] epoch 1/1 loss=0.6833 acc=68.75% (18 img/s, cpu)",
+      "[cascade:stage2] décodage (subtype)…",
+      "[cascade:stage2] train=150 test=80 images",
+      "[cascade:stage2] epoch 1/1 loss=0.7958 acc=58.75% (18 img/s, cpu)",
+      "[cascade] sauvegardée -> checkpoints\\test\\cascade_smoke (cascade_meta.json + 2 étages)"
+    ],
+    "best_epoch_loss": Infinity,
+    "patience_counter": 0,
+    "backend_name": "numpy",
+    "algorithm": "hierarchical",
+    "dataset": "pneumonia",
+    "learning_rate": 0.01,
+    "lr_decay": 1.0,
+    "train_limit": 150,
+    "test_limit": 80,
+    "save_path": "checkpoints/test/cascade_smoke",
+    "checkpoint_every": 0,
+    "early_stop_patience": 0,
+    "lr_reduce_patience": 0,
+    "lr_reduce_factor": 0.5,
+    "batch_size": 16,
+    "shuffle": true,
+    "prepared_dataset_id": null,
+    "pneumonia_image_size": 64,
+    "pneumonia_label_mode": "binary"
+  }
+}

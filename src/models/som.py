@@ -25,7 +25,19 @@ class SelfOrganizingMap:
         learning_rate: float = 0.3,
         sigma: float | None = None,
         seed: int = 42,
+        *,
+        grid_width: int | None = None,
+        grid_height: int | None = None,
+        input_dim: int | None = None,
     ):
+        # Alias rétro-compatibles (notebook 10, scripts/benchmark_speed.py) :
+        # grid_width/grid_height/input_dim -> width/height/input_size.
+        if grid_width is not None:
+            width = grid_width
+        if grid_height is not None:
+            height = grid_height
+        if input_dim is not None:
+            input_size = input_dim
         if width < 1 or height < 1:
             raise ValueError("width and height must be >= 1")
         if input_size is not None and input_size < 1:
@@ -40,6 +52,15 @@ class SelfOrganizingMap:
         self.unit_labels: dict[str, int] = {}
         self.default_label = 0
         self.qe_history: list[float] = []
+
+    # Alias d'attributs rétro-compatibles.
+    @property
+    def grid_width(self) -> int:
+        return self.width
+
+    @property
+    def grid_height(self) -> int:
+        return self.height
 
     def _init_weights(self, input_size: int) -> None:
         self.input_size = input_size
@@ -78,7 +99,7 @@ class SelfOrganizingMap:
     winner = bmu
 
     def train(self, X: Sequence[Sequence[float]], epochs: int = 10, verbose: bool = False,
-              on_epoch_end=None, should_stop=None) -> None:
+              on_epoch_end=None, should_stop=None, *, n_epochs: int | None = None) -> None:
         """Entraîne la carte (compétition + voisinage gaussien décroissant).
 
         Args:
@@ -86,8 +107,11 @@ class SelfOrganizingMap:
                 après chaque époque — pour streamer la convergence côté dashboard.
             should_stop: callable optionnel renvoyant True pour interrompre
                 proprement entre deux époques (bouton Stop).
+            n_epochs: alias rétro-compatible de ``epochs`` (notebook 10, benchmark).
         """
-        if not X:
+        if n_epochs is not None:
+            epochs = n_epochs
+        if len(X) == 0:  # len() marche pour list ET ndarray (`not X` est ambigu sur un ndarray)
             raise ValueError("X must contain at least one sample")
         if epochs < 1:
             raise ValueError("epochs must be >= 1")

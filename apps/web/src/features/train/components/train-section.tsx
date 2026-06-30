@@ -337,6 +337,21 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                     onChange={(event) => setForm((prev) => ({ ...prev, algorithm: event.target.value }))}
                                 />
                             </Field>
+                            {form.resume_from_disk && (
+                                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                                    <span className="min-w-0">
+                                        🔒 Modèle verrouillé : « Reprendre depuis le checkpoint disque » est coché (section Avancé), ce qui impose l'architecture du checkpoint.
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setForm((prev) => ({ ...prev, resume_from_disk: false }))}
+                                    >
+                                        Changer de modèle
+                                    </Button>
+                                </div>
+                            )}
                             {form.algorithm === "mlp" && (
                                 <div className="mt-3">
                                     <Field label="Taille de la couche cachée" hint="Le nombre de neurones dans la couche cachée de votre MLP. Un réseau plus large peut apprendre des relations plus complexes.">
@@ -399,9 +414,10 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                         onChange={(event) => setForm((prev) => ({ ...prev, dataset: event.target.value as "mnist" | "pneumonia" }))}
                                     />
                                 </Field>
-                                <Field label="Moteur de calcul" hint="GPU exige CuPy + CUDA fonctionnels et échoue explicitement sinon. NumPy est le choix CPU sûr. Python est portable mais lent. Numba utilise l'ancien backend CUDA.">
+                                <Field label="Moteur de calcul" hint="Le GPU (CuPy/CUDA) n'accélère QUE les modèles convolutifs (CNN, Cascade) — c'est là que le calcul est lourd. MLP, Baseline et SOM sont des modèles NumPy/Python from-scratch, exécutés sur CPU (pas de portage GPU).">
                                     <Select
                                         value={form.backend}
+                                        disabled={["mlp", "baseline", "som"].includes(form.algorithm ?? "")}
                                         options={[
                                             { value: "numpy", label: "NumPy (CPU, sûr)" },
                                             { value: "gpu", label: "Fast GPU (CuPy/CUDA requis)" },
@@ -410,6 +426,15 @@ export function TrainSection({ modelPath, onModelPathChange }: TrainSectionProps
                                         ]}
                                         onChange={(event) => setForm((prev) => ({ ...prev, backend: event.target.value as "python" | "numpy" | "numba" | "gpu" }))}
                                     />
+                                    {["mlp", "baseline", "som"].includes(form.algorithm ?? "") ? (
+                                        <p className="mt-1 text-[11px] text-muted-foreground">
+                                            CPU uniquement (NumPy/Python from-scratch) — le moteur GPU ne s'applique pas à ce modèle.
+                                        </p>
+                                    ) : (
+                                        <p className="mt-1 text-[11px] text-muted-foreground">
+                                            « Fast GPU » exécute le CNN sur la carte (CuPy). « NumPy » = même réseau sur CPU.
+                                        </p>
+                                    )}
                                 </Field>
                             </div>
 

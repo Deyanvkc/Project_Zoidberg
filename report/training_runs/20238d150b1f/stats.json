@@ -1,0 +1,65 @@
+{
+  "id": "20238d150b1f",
+  "created_at": "2026-06-29T14:10:23.409191+00:00",
+  "name": "checkpoints/test/eval_baseline",
+  "algorithm": "baseline",
+  "backend": "numpy",
+  "dataset": "pneumonia",
+  "prepared_dataset_id": null,
+  "image_size": 64,
+  "n_classes": null,
+  "epochs": 1,
+  "batch_size": 16,
+  "learning_rate": 0.05,
+  "best_accuracy": 0.8,
+  "final_accuracy": 0.8,
+  "final_loss": 3.040607201972949,
+  "duration_sec": null,
+  "save_path": "checkpoints/test/eval_baseline",
+  "epoch_losses": [
+    3.040607201972949
+  ],
+  "epoch_accuracies": [
+    0.8
+  ],
+  "settings": {
+    "completed_epochs": 1,
+    "last_step": 0,
+    "total_epochs": 1,
+    "epoch_losses": [
+      3.040607201972949
+    ],
+    "epoch_accuracies": [
+      0.8
+    ],
+    "step_losses": [],
+    "step_accuracies": [],
+    "log_lines": [
+      "[start] backend=numpy epochs=0->1 lr=0.05 lr_decay=1.0 train_limit=200 test_limit=80 step=0",
+      "[simple] baseline input=4096 (NORMAL vs PNEUMONIA)",
+      "[simple] décodage de 200 images à 64px…",
+      "[simple] streaming train=200 test=80 - go",
+      "[epoch 1/1] loss=3.0406 test_acc=80.00% (25 img/s)",
+      "[done] meilleur test_acc=80.00% sauvegardé -> checkpoints\\test\\eval_baseline.json"
+    ],
+    "best_epoch_loss": Infinity,
+    "patience_counter": 0,
+    "backend_name": "numpy",
+    "algorithm": "baseline",
+    "dataset": "pneumonia",
+    "learning_rate": 0.05,
+    "lr_decay": 1.0,
+    "train_limit": 200,
+    "test_limit": 80,
+    "save_path": "checkpoints/test/eval_baseline",
+    "checkpoint_every": 0,
+    "early_stop_patience": 0,
+    "lr_reduce_patience": 0,
+    "lr_reduce_factor": 0.5,
+    "batch_size": 16,
+    "shuffle": true,
+    "prepared_dataset_id": null,
+    "pneumonia_image_size": 64,
+    "pneumonia_label_mode": "binary"
+  }
+}

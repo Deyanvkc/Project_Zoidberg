@@ -7,3 +7,10 @@ httpx>=0.27.0          # TestClient (tests/test_api_smoke.py)
 
 # Lint (erreurs reelles uniquement en CI : ruff check --select=E9,F63,F7,F82).
 ruff>=0.6.0
+
+# Oracle de reference : scikit-learn n'entraine AUCUN modele (cf. ADR-001, tout
+# est from-scratch en NumPy). Il sert uniquement a valider nos metriques
+# maison (accuracy / confusion / ROC-AUC) contre l'implementation de reference
+# dans tests/test_metrics.py. Declare ici pour que ce controle tourne vraiment
+# (et ne soit pas skip) en local comme en CI.
+scikit-learn>=1.3.0
