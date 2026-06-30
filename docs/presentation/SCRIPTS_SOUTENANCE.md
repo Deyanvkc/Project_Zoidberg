@@ -89,7 +89,7 @@
 ## ACT 3 — Algorithmes & le CNN · **Pierre Arthur**
 
 **Slide 19 — La gradation des 5 modèles**
-> « Merci Lazaro. Notre stratégie n'est pas de choisir un modèle au hasard, mais de construire une **échelle** : régression logistique, MLP, CNN, cascade hiérarchique, et carte auto-organisatrice. Règle du jeu : **chaque étage doit battre le précédent**. On va du plus simple et interprétable au plus puissant et spécialisé. »
+> « Merci Lazaro. Notre stratégie n'est pas de choisir un modèle au hasard, mais de construire une **échelle**. Et attention — ce n'est **pas** une échelle d'accuracy : sur le test officiel, la régression logistique fait même un tout petit peu mieux que le CNN. Ce que chaque étage ajoute, c'est une **capacité** que le précédent n'a pas : la non-linéarité (MLP), la **structure spatiale et l'invariance** (CNN), le **sous-typage 3 classes** (cascade), et l'**exploration non supervisée** (SOM). On va du plus simple et interprétable au plus spécialisé. »
 
 **Slide 20 — Baseline — Régression Logistique**
 > « On commence par la régression logistique. Son intérêt : elle est **interprétable**. Quand on affiche ses poids appris, ils se réorganisent littéralement en une image 64×64 — on *voit* quelles zones la décision regarde. Et surprise : à 64×64, bien entraînée et équilibrée, elle atteint déjà ~84 %. Une baseline étonnamment solide — qui place la barre haut pour les modèles suivants. »
@@ -127,10 +127,10 @@
 > « Vous allez nous demander : "pourquoi 83 %, et pas 95 % comme dans la littérature ?" Voici la réponse rigoureuse. Il y a **deux protocoles** qui mesurent deux choses différentes. Sur le split **officiel** de Kaggle — dont le test est volontairement *décalé* — on fait **83 %**. Sur un re-split *in-distribution*, avec un ensemble de trois CNN à 96×96, on monte à ~**96 %**. Les 95-98 % qu'on lit partout sont presque toujours obtenus sur un re-split, ou avec du *transfer learning* — qui nous est interdit. Nous, on rapporte **les deux chiffres**. C'est ça, la démarche scientifique honnête — et c'est notre fierté. »
 
 **Slide 30 — La vraie détection · Ziad**
-> « Et voici ce qui compte vraiment, cliniquement. Le **rappel pneumonie** est à **0,97-0,98 dans les deux protocoles**. Le "83 %" n'est pas plombé par des pneumonies ratées — il est plombé par des **faux positifs** sur des cas normaux. Or rappelez-vous le coût des erreurs : c'est exactement le compromis qu'on **voulait** pour un outil de dépistage. On ne rate quasiment aucun malade. »
+> « Et voici ce qui compte vraiment, cliniquement. Au seuil par défaut, le **rappel pneumonie** est déjà à **0,96** ; en ajustant le seuil pour viser notre cible de 0,97, il grimpe à **0,98** — et en in-distribution aussi. Surtout : le "83 %" n'est pas plombé par des pneumonies ratées, **il n'y en a que 14** — il est plombé par des **faux positifs** sur des cas normaux. Or rappelez-vous le coût des erreurs : c'est exactement le compromis qu'on **voulait** pour un outil de dépistage. On ne rate quasiment aucun malade. »
 
 **Slide 31 — Analyse des échecs · Ziad**
-> « On assume aussi nos erreurs. Sur le test : environ **93 faux positifs** contre seulement **11 faux négatifs**. Ce déséquilibre n'est pas un défaut — c'est la **conséquence directe** de notre priorité au rappel. On préfère, et de loin, alerter à tort que laisser passer une vraie pneumonie. »
+> « On assume aussi nos erreurs. Sur le test, au seuil par défaut : **94 faux positifs** contre seulement **14 faux négatifs**. Ce déséquilibre n'est pas un défaut — c'est la **conséquence directe** de notre priorité au rappel. On préfère, et de loin, alerter à tort que laisser passer une vraie pneumonie. »
 
 **Slide 32 — Validation croisée vs split · Ziad**
 > « Dernier garde-fou : la validation croisée en 5 plis confirme nos conclusions — faible écart-type entre les plis, donc un modèle **stable**, pas un coup de chance sur un découpage favorable. Nos chiffres tiennent. Pierre Arthur va maintenant vous le montrer **en direct**. »
@@ -161,7 +161,7 @@
 > « Pour être transparents avec le jury, voici comment on couvre les attendus : côté **données**, le split en trois, l'augmentation, la création en masse, la persistance ; côté **outils**, cinq bibliothèques plus l'oracle ; côté **procédés**, profiling, nettoyage, validation croisée, normalisation, pipelines ; côté **algorithmes**, cinq modèles comparés, le tuning, la PCA, l'optimisation. Et bien sûr les notebooks, les visualisations, le versioning et l'argumentation. »
 
 **Slide 37 — Bilan & perspectives**
-> « En résumé : une chaîne complète d'apprentissage, *from-scratch*, honnête et démontrable. Notre CNN détecte la pneumonie avec un rappel d'environ 0,97. Et on **continue d'entraîner** pour pousser les chiffres plus haut. Notre conviction tient en une phrase : pour un outil médical, la **détection** prime sur l'accuracy. »
+> « En résumé : une chaîne complète d'apprentissage, *from-scratch*, honnête et démontrable. Notre CNN détecte la pneumonie avec un rappel entre 0,96 et 0,98 selon le seuil. Et on **continue d'entraîner** pour pousser les chiffres plus haut. Notre conviction tient en une phrase : pour un outil médical, la **détection** prime sur l'accuracy. »
 
 **Slide 38 — Merci & Questions**
 > « Merci de votre attention. Nous sommes prêts pour vos questions. »
@@ -172,7 +172,7 @@
 
 *(Reprises de `docs/GUIDE_SOUTENANCE.md` §6 — à garder en tête, slides-secours disponibles.)*
 
-- **« Pourquoi 83 % et pas 95 % ? »** → Split officiel = test décalé ; in-distribution ~96 % ; rappel 0,97 dans les deux cas.
+- **« Pourquoi 83 % et pas 95 % ? »** → Split officiel = test décalé ; in-distribution ~96 % ; rappel pneumonie 0,96 (split) à 0,98 (in-distribution / seuil ajusté).
 - **« Pourquoi pas de réseau pré-entraîné ? »** → Interdit par la contrainte from-scratch ; objectif = comprendre la rétropropagation.
 - **« Comment évitez-vous la fuite de données ? »** → Split *avant* augmentation/oversampling ; validation jamais augmentée ; PCA fittée sur le train seul.
 - **« La cascade est-elle meilleure que le softmax 3 classes ? »** → Pas en accuracy brute, mais en macro-F1 et surtout en rappel VIRUS (0,36 → 0,80).
