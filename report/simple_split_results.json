@@ -1,0 +1,50 @@
+{
+  "protocol": "entrainement sur sous-ensemble train equilibre (600, 300/classe) -> evaluation sur le test officiel (split simple)",
+  "test_n": 624,
+  "models": {
+    "LR": {
+      "accuracy": 0.8413,
+      "recall_pneumonia": 0.949,
+      "recall_normal": 0.662,
+      "macro_f1": 0.82,
+      "roc_auc": 0.93
+    },
+    "MLP-32": {
+      "accuracy": 0.7484,
+      "recall_pneumonia": 0.997,
+      "recall_normal": 0.333,
+      "macro_f1": 0.665,
+      "roc_auc": 0.934
+    },
+    "CNN (aug+balance)": {
+      "accuracy": 0.8333,
+      "recall_pneumonia": 0.972,
+      "recall_normal": 0.603,
+      "macro_f1": 0.805,
+      "roc_auc": 0.912
+    }
+  },
+  "approaches": [
+    {
+      "approche": "LR",
+      "accuracy": 0.8413,
+      "recall_pneumonia": 0.949,
+      "f1_macro": 0.82,
+      "roc_auc": 0.93
+    },
+    {
+      "approche": "MLP-32",
+      "accuracy": 0.7484,
+      "recall_pneumonia": 0.997,
+      "f1_macro": 0.665,
+      "roc_auc": 0.934
+    },
+    {
+      "approche": "CNN (aug+balance)",
+      "accuracy": 0.8333,
+      "recall_pneumonia": 0.972,
+      "f1_macro": 0.805,
+      "roc_auc": 0.912
+    }
+  ]
+}

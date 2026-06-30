@@ -1,0 +1,7 @@
+protocol,algorithm,accuracy,recall_pneumonia,f1_macro,roc_auc,model_path
+cv_k5,LR (binaire),0.898,0.928,0.897,0.9715,"(k-fold, pas de checkpoint unique)"
+cv_k5,"MLP-16 (binaire, sigmoid)",0.848,0.908,0.8421,0.9647,"(k-fold, pas de checkpoint unique)"
+cv_k5,"MLP-32 (binaire, sigmoid)",0.906,0.896,0.9055,0.9648,"(k-fold, pas de checkpoint unique)"
+simple_split,LR,0.8413,0.949,0.82,0.93,checkpoints/baseline/baseline_lr_split.json
+simple_split,MLP-32,0.7484,0.997,0.665,0.934,checkpoints/mlp/mlp_split.json
+simple_split,CNN (aug+balance),0.8333,0.972,0.805,0.912,checkpoints/cnn/cnn_pneumonia_aug_balance.json

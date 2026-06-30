@@ -1,0 +1,71 @@
+{
+  "id": "716d0dc92624",
+  "created_at": "2026-06-30T00:42:59.750822+00:00",
+  "name": "checkpoints/test/cnn_gpu",
+  "algorithm": "custom_cnn",
+  "backend": "gpu",
+  "dataset": "pneumonia",
+  "prepared_dataset_id": null,
+  "image_size": 64,
+  "n_classes": null,
+  "epochs": 2,
+  "batch_size": 32,
+  "learning_rate": 0.001,
+  "best_accuracy": 0.64,
+  "final_accuracy": 0.64,
+  "final_loss": 0.573829758644104,
+  "duration_sec": null,
+  "save_path": "checkpoints/test/cnn_gpu",
+  "epoch_losses": [
+    0.582732436656952,
+    0.573829758644104
+  ],
+  "epoch_accuracies": [
+    0.64,
+    0.64
+  ],
+  "settings": {
+    "completed_epochs": 2,
+    "last_step": 0,
+    "total_epochs": 2,
+    "epoch_losses": [
+      0.582732436656952,
+      0.573829758644104
+    ],
+    "epoch_accuracies": [
+      0.64,
+      0.64
+    ],
+    "step_losses": [],
+    "step_accuracies": [],
+    "log_lines": [
+      "[start] backend=gpu epochs=0->2 lr=0.001 lr_decay=1.0 train_limit=2000 test_limit=300 step=0",
+      "[fast] backend batché GPU image_size=64",
+      "[fast] décodage de 2000 images à 64px (1er run uniquement ; le temps croît avec image_size² × nombre d'images, puis quasi instantané grâce au cache disque)",
+      "[fast] streaming train=2000 test=300 device=gpu - go",
+      "[epoch 1/2] loss=0.5827 test_acc=64.00% (32 img/s, gpu)",
+      "[best] epoch 1 test_acc=64.00% - meilleur, sauvegardé",
+      "[epoch 2/2] loss=0.5738 test_acc=64.00% (735 img/s, gpu)",
+      "[done] meilleur test_acc=64.00% sauvegardé -> checkpoints/test/cnn_gpu.json"
+    ],
+    "best_epoch_loss": Infinity,
+    "patience_counter": 0,
+    "backend_name": "gpu",
+    "algorithm": "custom_cnn",
+    "dataset": "pneumonia",
+    "learning_rate": 0.001,
+    "lr_decay": 1.0,
+    "train_limit": 2000,
+    "test_limit": 300,
+    "save_path": "checkpoints/test/cnn_gpu",
+    "checkpoint_every": 0,
+    "early_stop_patience": 0,
+    "lr_reduce_patience": 0,
+    "lr_reduce_factor": 0.5,
+    "batch_size": 32,
+    "shuffle": true,
+    "prepared_dataset_id": null,
+    "pneumonia_image_size": 64,
+    "pneumonia_label_mode": "binary"
+  }
+}

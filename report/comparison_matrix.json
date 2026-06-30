@@ -1,0 +1,70 @@
+{
+  "rows": [
+    {
+      "protocol": "cv_k5",
+      "algorithm": "LR (binaire)",
+      "accuracy": 0.898,
+      "recall_pneumonia": 0.928,
+      "f1_macro": 0.897,
+      "roc_auc": 0.9715,
+      "model_path": "(k-fold, pas de checkpoint unique)"
+    },
+    {
+      "protocol": "cv_k5",
+      "algorithm": "MLP-16 (binaire, sigmoid)",
+      "accuracy": 0.848,
+      "recall_pneumonia": 0.908,
+      "f1_macro": 0.8421,
+      "roc_auc": 0.9647,
+      "model_path": "(k-fold, pas de checkpoint unique)"
+    },
+    {
+      "protocol": "cv_k5",
+      "algorithm": "MLP-32 (binaire, sigmoid)",
+      "accuracy": 0.906,
+      "recall_pneumonia": 0.896,
+      "f1_macro": 0.9055,
+      "roc_auc": 0.9648,
+      "model_path": "(k-fold, pas de checkpoint unique)"
+    },
+    {
+      "protocol": "simple_split",
+      "algorithm": "LR",
+      "accuracy": 0.8413,
+      "recall_pneumonia": 0.949,
+      "f1_macro": 0.82,
+      "roc_auc": 0.93,
+      "model_path": "checkpoints/baseline/baseline_lr_split.json"
+    },
+    {
+      "protocol": "simple_split",
+      "algorithm": "MLP-32",
+      "accuracy": 0.7484,
+      "recall_pneumonia": 0.997,
+      "f1_macro": 0.665,
+      "roc_auc": 0.934,
+      "model_path": "checkpoints/mlp/mlp_split.json"
+    },
+    {
+      "protocol": "simple_split",
+      "algorithm": "CNN (aug+balance)",
+      "accuracy": 0.8333,
+      "recall_pneumonia": 0.972,
+      "f1_macro": 0.805,
+      "roc_auc": 0.912,
+      "model_path": "checkpoints/cnn/cnn_pneumonia_aug_balance.json"
+    }
+  ],
+  "summary": {
+    "best_candidate": {
+      "protocol": "simple_split",
+      "algorithm": "CNN (aug+balance)",
+      "accuracy": 0.8333,
+      "recall_pneumonia": 0.972,
+      "f1_macro": 0.805,
+      "roc_auc": 0.912,
+      "model_path": "checkpoints/cnn/cnn_pneumonia_best.json"
+    },
+    "rule": "rappel PNEUMONIA d'abord, puis F1 macro / precision, ROC-AUC en controle"
+  }
+}

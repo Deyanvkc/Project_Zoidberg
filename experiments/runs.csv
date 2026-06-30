@@ -1,0 +1,7 @@
+date,algo,dataset,seed,epochs,lr,batch_size,image_size,train_limit,test_limit,val_ratio,backend,n_classes,activation,hidden,augment,balance,accuracy,recall_pneumonia,f1_macro,auc,duration_sec,checkpoint_path,notes
+2026-06-15T12:52:58,cnn_python,pneumonia,42,1,0.001,2,32,4,2,0.15,python,2,relu,,False,class_weight,0.5,1.0,0.3333333333333333,1.0,98.71,/tmp/cnn_weight_smoke.json,
+2026-06-25T10:47:11,baseline_lr,pneumonia,42,1,0.005,1,64,80,40,,python,2,sigmoid,,False,none,0.575,0.15,0.4813119755911518,0.845,0.043,checkpoints\baseline\baseline_lr_pipeline.json,
+2026-06-25T10:48:15,cnn_numpy,pneumonia,42,1,0.001,8,64,80,40,0.15,numpy,2,relu,,True,oversample,0.5,0.0,0.3333333333333333,0.8300000000000001,5.345,checkpoints/cnn/cnn_pipeline.json,
+2026-06-26T14:36:47,baseline_lr,pneumonia,42,1,0.005,1,64,80,40,,python,2,sigmoid,,False,none,0.575,0.15,0.4813119755911518,0.845,0.051,checkpoints\baseline\baseline_lr_pipeline.json,
+2026-06-26T14:44:40,baseline_lr,pneumonia,42,1,0.005,1,64,80,40,,python,2,sigmoid,,False,none,0.575,0.15,0.4813119755911518,0.845,0.033,checkpoints\baseline\baseline_lr_split.json,
+2026-06-26T14:45:13,mlp_16_sigmoid,pneumonia,42,1,0.005,1,64,80,40,,python,2,sigmoid,16,False,none,0.5,0.0,0.3333333333333333,0.7000000000000001,0.776,checkpoints\mlp\mlp_split.json,
